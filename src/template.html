@@ -1,0 +1,1205 @@
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>YAPS скролл-сценарий</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans+Extra+Condensed:ital,wght@1,300;1,400;1,500;1,600;1,700;1,800;1,900&family=Onest:wght@400;500;700&display=swap">
+<style>
+/* Layout: eight 100vh screens scroll under one fixed WebGL stage; copy sits opposite the can, the can is the only moving object. Single light look on purpose (matches the label's silver/red/blue). */
+:root{
+  --bg:#eceeed; --ink:#15171a; --muted:#666b71; --ph:#d5d9d7; --line:rgba(21,23,26,.14);
+  --red:#F92727; --blue:#1e3aa0; --paper:#ffffff;
+  --f-display:"TT Bluescreens Condensed","Fira Sans Extra Condensed","Arial Narrow",sans-serif;
+  --sc:min(1vw, 1.7778vh);              /* screen unit: grows with the device screen, held to 16:9 so ultrawide stays in proportion */
+  /* content column: full width up to 1280px, 1280px on laptops, then grows with the screen (1280 at 1440 → 2276 at 2560) */
+  --col:min(100vw, max(1280px, calc(88.89 * var(--sc))));
+  --u:calc(var(--col) / 100);
+  --hs:max(56px, calc(12.5 * var(--sc)));   /* one size for every TT Bluescreens headline: 180px at 1440, as in the layout */
+  --f-body:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:light;
+}
+html{scroll-behavior:auto}
+body{background:var(--paper);color:var(--ink);font:400 17px/1.5 var(--f-body);margin:0;overflow-x:hidden}
+html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!important}.lenis.lenis-stopped{overflow:hidden}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:0}
+main{position:relative;z-index:1}
+/* screens over red, violet and blue bubbles get white type; yellow, orange and green keep dark type */
+.screen{--fg:var(--ink);--chip:rgba(255,255,255,.55);color:var(--fg)}
+.screen.light{--fg:#ffffff;--chip:rgba(255,255,255,.14);--muted:rgba(255,255,255,.78);--line:rgba(255,255,255,.35)}
+.screen.light .btn{background:#fff;color:var(--red)}
+.screen .ph{background:color-mix(in srgb,var(--fg) 14%,transparent);color:var(--fg)}
+#stage{position:fixed;inset:0;z-index:5;pointer-events:none}
+#stage canvas{display:block}
+
+.screen{position:relative;min-height:100vh;box-sizing:border-box;width:min(100%,var(--col));margin-inline:auto;padding:96px max(16px,calc(5*var(--u))) 56px;display:flex;flex-direction:column;justify-content:center}
+.eyebrow{font:600 12px/1 var(--f-body);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+h1,h2{font-family:var(--f-display);font-weight:700;text-transform:uppercase;letter-spacing:-.01em;line-height:.92;margin:0;text-wrap:balance}
+h2{font-size:clamp(40px,calc(6*var(--u)),88px)}
+p{margin:0;max-width:34ch;font-size:clamp(17px,calc(1.4*var(--u)),20px)}
+.btn{display:inline-flex;align-items:center;gap:10px;font:600 16px var(--f-body);color:#fff;background:var(--red);border:0;border-radius:999px;padding:16px 30px;cursor:pointer;text-decoration:none}
+.btn:focus-visible,.tool:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+
+/* hero: oversized headline behind the can */
+.hero{justify-content:space-between}
+.hero h1{font-size:clamp(64px,calc(15*var(--u)),240px);color:var(--fg);text-align:center}
+.hero .row{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{font:600 13px var(--f-body);border:1px solid var(--line);border-radius:999px;padding:7px 12px;background:var(--chip)}
+
+/* composition: heading top, nutrition row bottom, can lies across the middle */
+.comp{justify-content:space-between;padding-top:80px;text-align:center;align-items:center}
+.comp h2{font-size:clamp(36px,calc(4.6*var(--u)),68px)}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:1px solid var(--line);width:min(760px,100%)}
+.facts div{padding:14px 8px 0;font-variant-numeric:tabular-nums}
+.facts b{display:block;font:700 clamp(26px,calc(3*var(--u)),40px)/1 var(--f-display)}
+.facts span{font-size:13px;color:var(--muted)}
+
+/* hero screens: copy column on the side opposite the can */
+.side .copy{width:min(42%,540px);display:flex;flex-direction:column;gap:18px}
+.side[data-can="right"] .copy{margin-right:auto}
+.side[data-can="left"] .copy{margin-left:auto}
+.ph{aspect-ratio:4/3;max-width:100%;background:var(--ph);border-radius:6px;display:grid;place-items:center;color:var(--muted);font:500 14px var(--f-body)}
+
+/* people: can centred, copy split left/right */
+.people{display:grid;grid-template-columns:1fr minmax(0,calc(30*var(--u))) 1fr;align-items:center;gap:24px}
+.people .r{display:flex;flex-direction:column;gap:18px}
+.people h2{font-size:clamp(36px,calc(4.6*var(--u)),72px)}
+
+/* finale: box in the lower half, copy on top */
+.finale{justify-content:flex-start;align-items:center;text-align:center;gap:14px;padding-top:11vh}
+.finale h2{font-size:clamp(36px,calc(4.6*var(--u)),68px)}
+.pack .copy{width:min(40%,520px);display:flex;flex-direction:column;gap:18px;align-items:flex-start}
+.pack h2{font-size:clamp(40px,calc(5*var(--u)),76px)}
+@media (max-width:760px){.pack{justify-content:flex-start}.pack .copy{width:100%}}
+.finale p{max-width:40ch}
+
+/* HUD */
+/* header and footer from the layout (Header / Footer components) */
+.site-head{position:fixed;z-index:11;top:0;left:0;right:0;height:88px;padding:0 40px;display:flex;align-items:center;justify-content:center;color:var(--head-fg,#fff);transition:color .35s ease;pointer-events:none}
+.site-head .nav{display:flex;align-items:center;gap:60px;pointer-events:auto}
+.site-head a{font:500 16px/22px var(--f-body);color:inherit;text-decoration:none}
+.site-head a:hover{opacity:.7}
+.logo{display:block;width:85px;line-height:0;color:inherit}
+.logo svg{width:100%;height:auto;display:block}
+.site-head .logo{margin:0 7px;color:var(--logo-fg,currentColor);transition:color .35s ease}
+.site-head a:focus-visible,.site-foot a:focus-visible{outline:2px solid currentColor;outline-offset:4px;border-radius:2px}
+.site-foot{position:relative;z-index:6;background:var(--red);color:#fff;padding:40px max(40px,calc((100% - var(--col))/2));display:flex;flex-direction:column;gap:48px;font:500 16px/22px var(--f-body)}
+.site-foot .cols{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.site-foot .col{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.site-foot .cap,.site-foot .legal{font-size:12px;line-height:17px;color:#FF7878}
+.site-foot a{color:inherit;text-decoration:none}
+.site-foot a:hover{opacity:.75}
+.site-foot .legal{display:flex;justify-content:space-between;gap:16px;border-top:1px solid #FF7878;padding-top:24px}
+@media (max-width:900px){.site-head .nav>a:not(.logo){display:none}.site-foot .cols{grid-template-columns:1fr 1fr}.site-foot{padding:32px 16px}}
+.hud{position:fixed;z-index:10;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px max(16px,3vw);pointer-events:none}
+.hud>*{pointer-events:auto}
+.brand{font:700 20px/1 var(--f-display);color:var(--red);text-transform:uppercase;background:#fff;border-radius:999px;padding:8px 16px}
+.state{display:flex;align-items:center;gap:10px;font:500 13px var(--f-body);background:rgba(255,255,255,.75);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:999px;padding:6px 6px 6px 14px}
+.state output{font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
+.tool{font:600 13px var(--f-body);color:#fff;background:var(--ink);border:0;border-radius:999px;padding:8px 14px;cursor:pointer}
+.hud{display:none}   /* storyboard pill removed from the page; the storyboard table stays in the code */
+.at-foot .hud{opacity:0;pointer-events:none}.at-foot .hud>*{pointer-events:none}
+.scroll-cue{position:fixed;z-index:11;left:50%;bottom:max(16px,2.4vh);width:48px;height:48px;margin-left:-24px;padding:0;border:0;background:none;color:var(--head-fg,#fff);cursor:pointer;transition:color .35s ease,opacity .3s}
+.scroll-cue svg{width:100%;height:100%;display:block;animation:cue 1.6s cubic-bezier(.45,0,.55,1) infinite}
+@keyframes cue{0%,100%{transform:translateY(-4px)}50%{transform:translateY(5px)}}
+.scroll-cue:focus-visible{outline:2px solid currentColor;outline-offset:4px;border-radius:50%}
+.at-foot .scroll-cue{opacity:0;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.scroll-cue svg{animation:none}}
+.bar{position:fixed;z-index:10;left:0;bottom:0;height:3px;background:var(--ink);width:0}
+
+/* storyboard drawer */
+.drawer{position:fixed;z-index:20;inset:0 0 0 auto;width:min(760px,100%);background:#fff;box-shadow:-20px 0 60px rgba(0,0,0,.15);overflow:auto;padding:24px max(16px,3vw) 40px;box-sizing:border-box}
+.drawer h3{font:700 28px var(--f-display);text-transform:uppercase;margin:0 0 6px}
+.drawer .lead{color:var(--muted);font-size:14px;max-width:60ch;margin-bottom:18px}
+.drawer .tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;min-width:620px}
+th,td{text-align:left;vertical-align:top;padding:9px 8px;border-top:1px solid var(--line)}
+th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+td:first-child{font:700 18px var(--f-display);white-space:nowrap}
+td code{font:500 12px ui-monospace,Menlo,monospace;background:#f1f2f2;padding:1px 4px;border-radius:3px}
+.drawer .close{position:sticky;top:0;float:right}
+.notes{margin-top:18px;font-size:14px;max-width:62ch}
+.notes li{margin-bottom:6px}
+
+@media (max-width:760px){
+  .side .copy{width:100%;background:rgba(236,238,237,.86);backdrop-filter:blur(6px);padding:16px;border-radius:8px;box-sizing:border-box}
+  .side[data-can="right"] .copy,.side[data-can="left"] .copy{margin:0}
+  .people{grid-template-columns:1fr}
+  .people .mid{height:38vh}
+  .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hero .row{flex-direction:column;align-items:flex-start}
+}
+/* type from the YAPS layout: condensed italic display (mixed weights per word) + Onest text */
+.h{font-family:var(--f-display);font-style:italic;text-transform:uppercase;letter-spacing:.02em;line-height:.8;font-weight:500;margin:0;color:var(--h,var(--fg))}
+.h svg{display:block;overflow:visible}
+.h[class*=" hr"] svg,.h.pr svg,.story[data-can="left"] .h svg,.finale .h svg{margin-left:auto}
+.finale .h svg{margin-right:auto}
+.w3{font-weight:300}.w4{font-weight:400}.w5{font-weight:500}.w6{font-weight:600}.w7{font-weight:700}.w8{font-weight:800}.w9{font-weight:900}
+.txt p{font:500 max(16px,min(calc(1.3*var(--u)),calc(1.39*var(--sc))))/1.4 var(--f-body);letter-spacing:.02em;max-width:22em;margin:0}
+.btn-o{display:inline-block;margin-top:1.4em;font:500 max(16px,calc(1.25*var(--u))) var(--f-body);color:var(--fg);border:2px solid var(--fg);border-radius:2px;padding:.75em 1.12em;text-decoration:none;box-shadow:2px 2px 0 0 color-mix(in srgb,var(--fg) 45%,transparent)}
+.btn-o:focus-visible{outline:2px solid var(--fg);outline-offset:3px}
+.screen{overflow-x:visible;overflow-y:clip}   /* big illustrations may spill past the 1280 column; body clips the page edge */
+
+.hero{display:block}
+.hero .h{position:absolute;font-size:var(--hs)}
+.hero .hl{left:max(16px,calc(4*var(--u)));top:15vh}
+.hero .hr{right:max(16px,calc(4*var(--u)));bottom:22vh;text-align:right}
+.hero .tl{position:absolute;left:max(16px,calc(4*var(--u)));bottom:max(17vh,calc(80px + 8*var(--sc)))}
+
+.comp{display:block}
+/* benefits: one row along the bottom of the screen, numbers count up when the screen arrives */
+.comp .stats{position:absolute;left:max(16px,calc(5*var(--u)));right:max(16px,calc(5*var(--u)));bottom:8vh;display:flex;justify-content:center;gap:calc(9*var(--u))}
+.stat{display:flex;flex-direction:column;gap:10px;align-items:flex-start;text-align:left}
+.stat b{font-size:max(64px,calc(10.4*var(--sc)))}
+.stat span{font:700 clamp(18px,calc(1.8*var(--u)),28px)/1.1 var(--f-body);text-transform:uppercase}
+
+.story{display:block}
+.story .h{position:relative;z-index:2;font-size:var(--hs);margin-top:2vh}
+.story[data-can="left"] .h{margin-left:auto;text-align:right}
+/* BMX: as in the layout — the headline runs from the left edge across the screen (the can overlaps «пока»),
+   set at the layout's 180px-at-1440 size; copy and button stay in the right column below it */
+.story.bmx{justify-content:flex-start;padding-top:max(96px,10vh)}
+/* Skater: larger and lifted so the scene slightly overlaps the headline; grapes sit to the right of the can */
+.story.skater .ill{bottom:7vh;z-index:3}
+.story.skater .txt{z-index:4}
+/* Gamer: bigger scene anchored so the big hand holds the 3D can (can point in the picture: 11.05% across, 17.3% of its height above the top);
+   the lemons fly out from behind the can to the left */
+.story.gamer{--g:min(1vw,1.42vh);--gw:calc(70*var(--g))}
+.story.gamer .ill{width:var(--gw);left:calc(23*var(--u) - .1105*var(--gw));top:calc(50vh - 6.6vh + .0816*var(--gw));bottom:auto}
+/* Grandpa: as in the layout — big headline across the top, copy bottom-left, the scene large on the right with the can in his hand */
+.story.grandpa{justify-content:flex-start;padding-top:max(96px,9vh)}
+.story.grandpa .h{font-size:var(--hs);margin-left:min(0px, calc(max(16px,4.7vw) - 5*var(--u) - (100vw - var(--col))/2))}
+/* the scene is sized off the screen height (layout frame 1440×1014) and placed so his hand sits on the 3D can:
+   can centre = 50vw + .27·column, 49.5vh; in the picture the can point is at 65.7% × 33% */
+.story.grandpa{--g:min(1vw,1.42vh);--gw:calc(75.6*var(--g))}
+.story.grandpa .ill{width:var(--gw);left:calc(77*var(--u) - .657*var(--gw));top:calc(49.5vh - .33*.577*var(--gw));bottom:auto}
+.story.grandpa .txt{position:absolute;left:max(16px,calc(5*var(--u)));top:64vh;margin:0}
+.story.bmx .h{text-align:left;font-size:var(--hs);
+  margin-left:min(0px, calc(max(16px,4.7vw) - 5*var(--u) - (100vw - var(--col))/2))}   /* «пока» starts ~4.7% from the screen edge, as in the layout */
+.story.bmx .h svg{margin-left:0}
+.story .ill{position:absolute;z-index:1;bottom:0;left:var(--ill-x);width:var(--ill-w);height:auto;pointer-events:none}
+/* stop-motion collage (light version): each layer twitches ~10 times a second and gets re-cut along a jittered polygon */
+.collage .piece{position:absolute;display:block;height:auto;transform-origin:50% 50%;will-change:transform,clip-path}
+/* buttons from the layout: white parallelogram face over a coloured offset "shadow" plate; the plate twitches like the collages */
+.btn-p{position:relative;display:inline-grid;place-items:center;margin-top:1.6em;width:13.15em;height:3.6em;font:700 max(16px,calc(1.39*var(--sc)))/1 var(--f-body);letter-spacing:-.02em;color:var(--btn-tx);text-decoration:none;isolation:isolate}
+.btn-p>span{grid-area:1/1;width:100%;height:100%}
+.btn-sh,.btn-face{clip-path:polygon(3.8% 0,100% 0,96.2% 100%,0 100%)}
+.btn-sh{background:var(--btn-sh);transform:translate(.5em,.5em);z-index:-1}
+.btn-face{background:var(--btn-face,#fff);transition:transform .15s ease}
+.btn-t{position:relative;display:grid;place-items:center;white-space:nowrap}
+.btn-p:hover .btn-face,.btn-p:hover .btn-t{transform:translate(.18em,.18em)}
+.btn-p:focus-visible{outline:2px solid var(--btn-tx);outline-offset:6px}
+.story .txt{position:relative;z-index:2;margin-top:max(5vh,calc(3.2*var(--sc)));width:max(min(290px,80vw),calc(22.7*var(--u)))}
+.story[data-can="left"] .txt{margin-left:auto}
+
+
+.people{display:block}
+.people .h{position:absolute;z-index:2;font-size:var(--hs)}
+.people .pl{left:max(16px,calc(4*var(--u)));top:11vh}
+.people .pr{right:max(16px,calc(3*var(--u)));top:44vh;text-align:right}
+.people .hand{position:absolute;z-index:1;top:34vh;width:calc(19*var(--sc));pointer-events:none}
+.people .hand.l{left:calc(50% - calc(19*var(--sc)) - calc(2.5*var(--sc)))}
+.people .hand.r{left:calc(50% + calc(2.5*var(--sc)))}
+.people .txt{position:absolute;left:max(16px,calc(4*var(--u)));bottom:10vh}
+
+.finale .h{font-size:max(48px,calc(6.7*var(--sc)));text-align:center}
+/* «6 банок» to the left of the box, «по 330 мл» to the right. The box is centred at ~58vh and ~28vh wide on each side
+   (its 3D size follows the screen height), so the two halves sit 31vh off the centre line */
+.finale .fin-h{position:static;font-size:var(--hs)}
+.finale .fin-h>span{position:absolute;top:56vh;transform:translateY(-50%)}
+.finale .fin-l{right:calc(50% + 31vh)}
+.finale .fin-r{left:calc(50% + 31vh)}
+.finale .fin-h svg{margin:0}
+.pack .h{font-size:var(--hs);margin-bottom:28px}
+.pack p{font:500 18px/1.4 var(--f-body)}
+
+
+/* burger + mobile menu (Figma: Header/Mobile, Menu/Mobile, Icon/Close) */
+.burger,.m-close{display:none;width:28px;height:28px;padding:0;border:0;background:none;color:inherit;cursor:pointer}
+.burger svg,.m-close svg{display:block;width:100%;height:100%}
+.m-menu{position:fixed;inset:0;z-index:40;background:var(--red);color:#fff;display:flex;flex-direction:column;padding:0 16px 32px;opacity:0;transition:opacity .25s ease}
+.m-menu[hidden]{display:none}
+.m-menu.on{opacity:1}
+.m-top{position:relative;height:64px;display:flex;align-items:center;justify-content:center}
+.m-top .logo{width:72px;color:#fff}
+.m-close{display:block;position:absolute;right:0;top:18px;color:#fff}
+.m-nav{display:flex;flex-direction:column;gap:calc(6*min(calc(100vw / 375),calc(100svh / 812)));margin-top:calc(56*min(calc(100vw / 375),calc(100svh / 812)))}
+.m-nav a{display:block;width:max-content;color:#fff;font-size:calc(180*min(calc(100vw / 375),calc(100svh / 812)))}
+.m-nav a svg{display:block;overflow:visible}
+.m-contacts{margin-top:auto;display:flex;flex-direction:column;gap:10px;font:500 16px/1.4 var(--f-body)}
+.m-contacts a{color:#fff;text-decoration:none}
+.m-contacts .cap{font-size:12px;color:#FF7878}
+.burger:focus-visible,.m-close:focus-visible,.m-nav a:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+body.menu-open{overflow:hidden}
+@media (max-width:760px){.burger{display:block;position:absolute;right:16px;top:18px;pointer-events:auto;color:var(--head-fg,#fff)}}
+@media (min-width:761px){.m-menu{display:none!important}}
+/* ── phone layout ─────────────────────────────────────────────
+   Built from the Figma «Мобильная — 375» page; positions below are Figma coordinates (375×812).
+   Sizes scale by --mu (width first, up to 10% beyond what the height strictly allows). The space the phone has
+   beyond the artboard (--sx, --sy) is shared out per element by its Figma gaps: --rx = left gap / (left + right gap),
+   --ry likewise vertically (set in JS), so edge-hugging elements stay on the edges and the rest spread evenly. */
+.mh,.collage .piece.m-only{display:none}
+@media (max-width:760px){
+  :root{--mu:min(calc(100vw / 375),calc(100svh / 812 * 1.1));--m:16px}
+  html,body{overflow-x:clip}
+  .screen{overflow:clip!important;padding:0!important;min-height:100svh;height:100svh;width:100%;--sx:calc(100% - 375*var(--mu));--sy:calc(100% - 812*var(--mu))}
+  .site-head{height:64px;padding:0 var(--m)}
+  .site-head .nav{gap:0}
+  .site-head .logo{width:72px;margin:0}
+  .scroll-cue{width:calc(28*var(--mu));height:calc(28*var(--mu));margin-left:calc(-14*var(--mu));bottom:calc(18*var(--mu))}
+  /* desktop headlines stay for screen readers only; the Figma mobile arrangement is drawn instead */
+  .screen .h:not(.num){position:absolute!important;width:1px!important;height:1px!important;overflow:hidden;clip:rect(0 0 0 0);margin:-1px!important;padding:0;left:0!important;top:0!important}
+  .mh{display:block;position:absolute;z-index:3;left:calc(var(--rx,.5)*var(--sx) + var(--x)*var(--mu));top:calc(var(--ry,.5)*var(--sy) + var(--y)*var(--mu));width:calc(var(--w)*var(--mu));color:var(--h,var(--fg));pointer-events:none}
+  .mh svg{display:block;width:100%!important;height:auto!important;margin:0!important}
+  /* copy and buttons */
+  .screen .txt,.hero .tl,.pack .copy{position:static!important;margin:0!important;width:auto!important}
+  .screen .txt p,.pack .copy p{position:absolute;z-index:4;margin:0;max-width:none;left:calc(var(--rx,.5)*var(--sx) + var(--px)*var(--mu));top:calc(var(--ry,.5)*var(--sy) + var(--py)*var(--mu));width:calc(var(--pw)*var(--mu));
+    font-size:calc(14*var(--mu));line-height:1.36;text-align:var(--pa,left)}
+  .screen .btn-p{position:absolute;z-index:5;margin:0;left:calc(var(--rx,.5)*var(--sx) + 84*var(--mu));top:calc(var(--ry,.5)*var(--sy) + var(--by,681)*var(--mu));font-size:calc(15*var(--mu))}
+  .hero{--px:25.9;--py:600;--pw:323.3;--pa:center;--by:679}
+  .story.skater{--px:16;--py:207.1;--pw:260;--by:682}
+  .story.gamer{--px:16;--py:207.1;--pw:280;--by:681.2}
+  .story.bmx{--px:16;--py:207.1;--pw:317.9;--by:687}
+  .story.grandpa{--px:16;--py:207.1;--pw:315;--by:689}
+  .people{--px:41.3;--py:678;--pw:292.5;--pa:center}
+  .pack{--px:16;--py:260;--pw:202.4;--by:689}
+  /* benefits: a column of number + label rows */
+  /* «0%» above the can, the other two below it; the can itself is sized by the phone width in JS */
+  .comp .stats{display:contents}
+  .comp .stat{position:absolute;left:calc(var(--rx,.5)*var(--sx) + 97*var(--mu));top:calc(var(--ry,.5)*var(--sy) + var(--y0)*var(--mu));flex-direction:row;align-items:center;gap:calc(16*var(--mu))}
+  .comp .stat:nth-child(1){--y0:84}
+  .comp .stat:nth-child(2){--y0:560}
+  .comp .stat:nth-child(3){--y0:672}
+  .comp .stat b{font-size:calc(94*var(--mu))}
+  .comp .stat span{font-size:calc(14*var(--mu));line-height:1.1}
+  /* collages: the whole artboard, pieces at their Figma positions */
+  .collage,.story .ill,.people .hand{position:absolute!important;left:0!important;top:0!important;right:auto!important;bottom:auto!important;
+    width:100%!important;height:100%!important;--sx:calc(100% - 375*var(--mu));--sy:calc(100% - 812*var(--mu));aspect-ratio:auto!important;transform:none!important;max-width:none!important;z-index:1!important}
+  .collage .piece{left:calc(var(--rx,.5)*var(--sx) + var(--fx,0)*var(--mu))!important;top:calc(var(--ty,calc(var(--ry,.5)*var(--sy))) + var(--fy,0)*var(--mu))!important;width:calc(var(--fw,0)*var(--mu))!important}
+  .collage .piece:not([style*="--mx"]){display:none}
+  .collage .piece.m-only{display:block}
+  /* a piece marked m-front sits over the 3D can (as in the Figma mobile layout): main and the collage stop
+     being stacking contexts on phones, so its z-index competes with the WebGL stage (z 5) directly */
+  main{z-index:auto}
+  .collage,.story .ill{z-index:auto!important}
+  .collage .piece.m-front{z-index:6}
+  /* paging: the copy of the screen being left goes quickly, the new screen's copy comes in as the page lands */
+  .screen :is(.mh,.txt p,.copy p,.btn-p,.stat){transition:opacity .35s ease .3s}
+  .screen.leaving :is(.mh,.txt p,.copy p,.btn-p,.stat){opacity:0;transition:opacity .16s ease}
+  .site-foot .cols{grid-template-columns:1fr;row-gap:28px}
+  .site-foot .legal{flex-direction:column}
+}
+
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+
+<canvas id="gl" aria-hidden="true"></canvas>
+<div id="stage" aria-hidden="true"></div>
+
+<header class="site-head" id="siteHead">
+  <button class="burger" id="burger" type="button" aria-label="Открыть меню" aria-expanded="false" aria-controls="mMenu">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 8h20M4 14h20M4 20h20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+  <nav class="nav" aria-label="Разделы">
+    <a href="#goods">товары</a><a href="#about">о нас</a><a href="#order">где купить</a>
+    <a class="logo" href="#top" aria-label="Yaps — на главную"><svg viewBox="0 0 85.3778 61.9556" aria-hidden="true" focusable="false"><g><path d="M28.7491 4.85748C30.1778 4.24632 31.9446 3.81342 33.2972 5.79967C22.2989 23.9815 31.4712 54.8701 16.2883 61.0326C10.7089 63.2989 5.08713 61.2957 3.14277 56.0755C-0.0950077 47.3156 7.52181 41.2465 10.1763 44.3872C8.46862 45.8981 7.66552 48.0286 8.46862 49.9724C9.39853 52.3406 11.9008 53.0197 14.158 52.1115C18.1059 50.4987 20.2447 40.3213 21.183 31.7906C21.4366 29.4649 20.4814 31.7821 19.7374 33.1572C17.9453 36.4507 15.164 39.481 13.1182 40.1685C10.2355 41.1277 7.95295 39.8205 6.88778 37.2316C5.06177 32.6649 6.96386 26.3921 8.16429 21.8085C8.69687 19.7883 7.21747 20.2381 6.43127 21.401C5.02795 23.4807 4.20794 25.5433 3.4302 26.9523C2.66936 28.3274 0.801088 28.9471 0.226234 26.0611C-0.551509 22.1735 0.505207 16.5967 6.09312 11.8348C9.13647 9.2374 14.5046 8.78753 15.3922 11.8603C16.3052 14.9924 14.53 19.4148 14.344 26.4685C14.3017 27.8945 14.9273 28.2765 15.9502 27.7078C18.3849 26.2903 21.6734 19.5421 25.8749 8.60927C26.7033 6.47024 28.0306 5.12061 28.7238 4.8405H28.7322L28.7491 4.85748ZM84.6114 20.1448C84.8735 19.7373 85.4568 20.1872 85.2708 20.6286C82.8784 26.1969 75.549 32.2999 69.9104 35.3896C55.6827 43.1649 46.8486 45.4821 40.4153 53.6903C40.0856 54.1147 39.553 54.2675 39.2402 53.8855C36.8224 50.8722 32.3166 49.2 28.318 49.6499C27.5487 49.7432 27.1683 48.8095 27.7431 48.2408C35.5628 40.5165 47.4234 37.0703 57.7454 33.9042C74.2048 28.8622 81.7287 24.6605 84.6114 20.1363V20.1448ZM79.928 0.0531388C83.2081 -0.456155 84.0196 2.85425 83.3856 3.21076C82.8615 3.50785 81.3821 2.8967 82.6079 4.64527C83.5969 6.23257 84.9665 9.05066 85.2961 11.2576C85.9217 15.5102 82.8868 20.671 78.4233 22.3517C77.7132 22.6573 76.9861 22.8271 76.2337 22.8695C73.6976 23.1326 71.2968 22.0631 70.1724 19.9326C68.7691 20.8917 66.3767 22.4366 65.4637 23.243C64.5338 24.6096 63.6292 25.5263 62.1245 26.0441C60.0279 26.7656 58.0159 25.6706 56.824 23.1836C56.7056 24.3804 56.6042 25.5942 56.5112 26.7826C56.4182 30.6872 56.7141 30.5683 58.0582 31.3832C54.347 33.675 49.8412 34.439 50.3991 30.4495C50.5851 29.1678 50.7626 27.886 50.9486 26.6043C51.0163 26.1205 51.0923 25.6367 51.16 25.1528C49.4861 27.7333 47.4741 29.745 45.0817 30.4919C41.4551 31.6463 40.3477 28.8452 40.3223 26.1799C38.3864 30.8145 36.628 33.4034 34.3709 34.3116C32.5449 35.0416 30.0764 34.5663 29.4677 31.2474C28.3687 25.2207 33.6438 11.9536 38.8682 10.3663C41.3114 9.58542 43.1374 11.003 44.0081 13.2438C44.5069 11.6905 45.0057 10.1541 45.5129 8.61776C47.9645 8.21881 49.4777 8.71113 49.7397 9.91646C50.6358 13.838 45.7411 22.9629 49.8496 21.8254C50.2808 21.7066 51.0585 21.1209 51.9039 19.9241C52.5464 15.5017 53.1804 11.0963 53.8229 6.70791C56.3083 6.11373 57.7877 6.73338 58.1935 8.72811C58.2273 8.90636 58.2188 9.13554 58.2358 9.44112C59.7236 6.41931 62.0822 3.94924 64.0942 3.3296C66.0047 2.69298 67.3742 3.78796 68.1351 6.46175C69.2087 10.1796 68.693 15.6375 67.0784 19.8732C68.0421 19.5251 68.9213 19.1432 69.7159 18.7272C69.6736 18.5829 69.6398 18.4302 69.6145 18.2689C68.9466 14.5765 71.1023 8.92334 75.2278 7.97266C77.7977 7.37848 79.1503 8.70264 78.9981 10.2899C78.7868 12.5139 76.1154 15.0434 75.1009 15.8158C75.3884 15.8328 75.6758 15.8158 75.9801 15.7733C78.4655 15.4253 80.4437 13.0911 80.2662 10.6549C80.0379 7.69255 77.561 6.35141 77.096 4.51795C76.5212 2.35345 78.1105 0.299297 79.928 0.0191859V0.0531388ZM43.4079 15.2046C43.1458 14.5425 42.5879 14.2455 41.7594 14.5001C37.9891 15.646 35.0725 26.6043 38.4287 25.3905C39.4685 25.0255 40.4745 23.8966 40.931 22.861C41.7594 20.2891 42.5794 17.7426 43.4164 15.2046H43.4079ZM58.8275 19.8816C62.116 18.7357 62.9867 8.62625 60.0871 9.59391C59.191 9.891 58.4978 11.0539 58.016 12.1658C57.8131 14.0333 57.5256 16.4609 57.272 19.0753C57.4918 19.7968 58.016 20.1702 58.8275 19.8816ZM73.9681 15.5696C75.0418 14.3813 77.1298 10.9945 74.9065 10.6549C72.5564 10.2899 72.0914 13.4136 72.8607 14.6359C73.1481 15.0518 73.537 15.3659 73.9766 15.5696H73.9681Z" fill="currentColor"/></g></svg></a>
+    <a href="#contacts">для опта</a><a href="#sostav">состав</a><a href="#contacts">контакты</a>
+  </nav>
+</header>
+<div class="m-menu" id="mMenu" role="dialog" aria-modal="true" aria-label="Меню" hidden>
+  <div class="m-top"><a class="logo" href="#top" aria-label="Yaps — на главную"><svg viewBox="0 0 85.3778 61.9556" aria-hidden="true" focusable="false"><g><path d="M28.7491 4.85748C30.1778 4.24632 31.9446 3.81342 33.2972 5.79967C22.2989 23.9815 31.4712 54.8701 16.2883 61.0326C10.7089 63.2989 5.08713 61.2957 3.14277 56.0755C-0.0950077 47.3156 7.52181 41.2465 10.1763 44.3872C8.46862 45.8981 7.66552 48.0286 8.46862 49.9724C9.39853 52.3406 11.9008 53.0197 14.158 52.1115C18.1059 50.4987 20.2447 40.3213 21.183 31.7906C21.4366 29.4649 20.4814 31.7821 19.7374 33.1572C17.9453 36.4507 15.164 39.481 13.1182 40.1685C10.2355 41.1277 7.95295 39.8205 6.88778 37.2316C5.06177 32.6649 6.96386 26.3921 8.16429 21.8085C8.69687 19.7883 7.21747 20.2381 6.43127 21.401C5.02795 23.4807 4.20794 25.5433 3.4302 26.9523C2.66936 28.3274 0.801088 28.9471 0.226234 26.0611C-0.551509 22.1735 0.505207 16.5967 6.09312 11.8348C9.13647 9.2374 14.5046 8.78753 15.3922 11.8603C16.3052 14.9924 14.53 19.4148 14.344 26.4685C14.3017 27.8945 14.9273 28.2765 15.9502 27.7078C18.3849 26.2903 21.6734 19.5421 25.8749 8.60927C26.7033 6.47024 28.0306 5.12061 28.7238 4.8405H28.7322L28.7491 4.85748ZM84.6114 20.1448C84.8735 19.7373 85.4568 20.1872 85.2708 20.6286C82.8784 26.1969 75.549 32.2999 69.9104 35.3896C55.6827 43.1649 46.8486 45.4821 40.4153 53.6903C40.0856 54.1147 39.553 54.2675 39.2402 53.8855C36.8224 50.8722 32.3166 49.2 28.318 49.6499C27.5487 49.7432 27.1683 48.8095 27.7431 48.2408C35.5628 40.5165 47.4234 37.0703 57.7454 33.9042C74.2048 28.8622 81.7287 24.6605 84.6114 20.1363V20.1448ZM79.928 0.0531388C83.2081 -0.456155 84.0196 2.85425 83.3856 3.21076C82.8615 3.50785 81.3821 2.8967 82.6079 4.64527C83.5969 6.23257 84.9665 9.05066 85.2961 11.2576C85.9217 15.5102 82.8868 20.671 78.4233 22.3517C77.7132 22.6573 76.9861 22.8271 76.2337 22.8695C73.6976 23.1326 71.2968 22.0631 70.1724 19.9326C68.7691 20.8917 66.3767 22.4366 65.4637 23.243C64.5338 24.6096 63.6292 25.5263 62.1245 26.0441C60.0279 26.7656 58.0159 25.6706 56.824 23.1836C56.7056 24.3804 56.6042 25.5942 56.5112 26.7826C56.4182 30.6872 56.7141 30.5683 58.0582 31.3832C54.347 33.675 49.8412 34.439 50.3991 30.4495C50.5851 29.1678 50.7626 27.886 50.9486 26.6043C51.0163 26.1205 51.0923 25.6367 51.16 25.1528C49.4861 27.7333 47.4741 29.745 45.0817 30.4919C41.4551 31.6463 40.3477 28.8452 40.3223 26.1799C38.3864 30.8145 36.628 33.4034 34.3709 34.3116C32.5449 35.0416 30.0764 34.5663 29.4677 31.2474C28.3687 25.2207 33.6438 11.9536 38.8682 10.3663C41.3114 9.58542 43.1374 11.003 44.0081 13.2438C44.5069 11.6905 45.0057 10.1541 45.5129 8.61776C47.9645 8.21881 49.4777 8.71113 49.7397 9.91646C50.6358 13.838 45.7411 22.9629 49.8496 21.8254C50.2808 21.7066 51.0585 21.1209 51.9039 19.9241C52.5464 15.5017 53.1804 11.0963 53.8229 6.70791C56.3083 6.11373 57.7877 6.73338 58.1935 8.72811C58.2273 8.90636 58.2188 9.13554 58.2358 9.44112C59.7236 6.41931 62.0822 3.94924 64.0942 3.3296C66.0047 2.69298 67.3742 3.78796 68.1351 6.46175C69.2087 10.1796 68.693 15.6375 67.0784 19.8732C68.0421 19.5251 68.9213 19.1432 69.7159 18.7272C69.6736 18.5829 69.6398 18.4302 69.6145 18.2689C68.9466 14.5765 71.1023 8.92334 75.2278 7.97266C77.7977 7.37848 79.1503 8.70264 78.9981 10.2899C78.7868 12.5139 76.1154 15.0434 75.1009 15.8158C75.3884 15.8328 75.6758 15.8158 75.9801 15.7733C78.4655 15.4253 80.4437 13.0911 80.2662 10.6549C80.0379 7.69255 77.561 6.35141 77.096 4.51795C76.5212 2.35345 78.1105 0.299297 79.928 0.0191859V0.0531388ZM43.4079 15.2046C43.1458 14.5425 42.5879 14.2455 41.7594 14.5001C37.9891 15.646 35.0725 26.6043 38.4287 25.3905C39.4685 25.0255 40.4745 23.8966 40.931 22.861C41.7594 20.2891 42.5794 17.7426 43.4164 15.2046H43.4079ZM58.8275 19.8816C62.116 18.7357 62.9867 8.62625 60.0871 9.59391C59.191 9.891 58.4978 11.0539 58.016 12.1658C57.8131 14.0333 57.5256 16.4609 57.272 19.0753C57.4918 19.7968 58.016 20.1702 58.8275 19.8816ZM73.9681 15.5696C75.0418 14.3813 77.1298 10.9945 74.9065 10.6549C72.5564 10.2899 72.0914 13.4136 72.8607 14.6359C73.1481 15.0518 73.537 15.3659 73.9766 15.5696H73.9681Z" fill="currentColor"/></g></svg></a><button class="m-close" id="menuClose" type="button" aria-label="Закрыть меню">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M6 6l16 16M22 6L6 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+  <nav class="m-nav" aria-label="Разделы"><a href="#goods" aria-label="товары">__SVG_menu_goods__</a><a href="#about" aria-label="о нас">__SVG_menu_about__</a><a href="#order" aria-label="где купить">__SVG_menu_buy__</a><a href="#contacts" aria-label="для опта">__SVG_menu_opt__</a><a href="#sostav" aria-label="состав">__SVG_menu_sostav__</a><a href="#contacts" aria-label="контакты">__SVG_menu_contacts__</a></nav>
+  <div class="m-contacts"><span class="cap">наши контакты</span><a href="tel:+79822963626">+7 (982) 296-36-26</a><a href="mailto:hello@yapssoda.ru">hello@yapssoda.ru</a><span><a href="#">Instagram</a> · <a href="#">Telegram-канал</a></span></div>
+</div>
+<button class="scroll-cue" id="scrollCue" type="button" aria-label="Следующий экран">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 12.5 12 19l6.5-6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</button>
+<div class="hud">
+  <div class="state"><output id="state">01/08 · Hero · по центру</output><button class="tool" id="openSpec" type="button">Раскадровка</button></div>
+</div>
+<div class="bar" id="bar"></div>
+
+<main>
+  <section class="screen hero light" id="top" style="--fg:#001479" data-name="Hero · по центру">
+    <h1 class="h hl" aria-label="Капельки во рту">__SVG_heroL__</h1>
+    <h1 class="h hr" aria-label="утоли жажду">__SVG_heroR__</h1>
+    <div class="mh" aria-hidden="true" style="--x:12.9;--y:87.9;--w:204.1">__SVG_m_heroL__</div><div class="mh" aria-hidden="true" style="--x:221.3;--y:380.2;--w:139.5">__SVG_m_heroR__</div>
+    <div class="txt tl"><p>Натуральный газированный лимонад для тех, кто в движении: без добавленного сахара, сладкий только от фруктовых соков.</p><a class="btn-p" href="#order" style="--btn-sh:#001479;--btn-tx:#FFFFFF;--btn-face:#F92727"><span class="btn-sh" aria-hidden="true"></span><span class="btn-face" aria-hidden="true"></span><span class="btn-t">хочу попробовать!</span></a></div>
+  </section>
+
+  <section class="screen comp light" id="sostav" data-name="Состав · банка лёжа">
+    <div class="stats">
+      <div class="stat"><b class="h num" data-from="100" data-to="0" data-suffix="%" aria-label="0%">__SVG_stat0__</b><span>добавленного<br>сахара</span></div>
+      <div class="stat"><b class="h num" data-from="0" data-to="4" aria-label="4">__SVG_stat4__</b><span>натуральных<br>сока</span></div>
+      <div class="stat"><b class="h num" data-from="0" data-to="158" aria-label="158">__SVG_stat158__</b><span>килокалорий<br>в банке</span></div>
+    </div>
+  </section>
+
+  <section class="screen story light skater" id="about" data-can="right" data-name="Скейтер · банка справа" style="--ill-x:27%;--ill-w:calc(59.4*var(--sc))">
+    <h2 class="h" aria-label="Свобода без инструкции">__SVG_skater__</h2>
+    <div class="mh" aria-hidden="true" style="--x:17.4;--y:77.1;--w:325.2">__SVG_m_skater__</div>
+    <div class="ill collage" aria-hidden="true" style="aspect-ratio:1269.6/900.6">
+      <img class="piece" data-enter="figure" src="__PC_star__" alt="" style="left:0.000%;top:18.454%;width:47.802%;--mx:-34.120%;--my:35.555%;--mw:92.279%">
+      <img class="piece" data-enter="figure" src="__PC_skater__" alt="" style="left:7.522%;top:0.000%;width:56.530%;--mx:-19.600%;--my:23.885%;--mw:109.126%">
+      <img class="piece doodle" data-enter="figure" data-rot="0" src="__PC_doodleL__" alt="" style="left:7.52%;top:24.31%;width:11.03%;--mx:-19.600%;--my:39.256%;--mw:21.288%">
+      <img class="piece doodle" data-enter="figure" data-rot="0" src="__PC_doodleR__" alt="" style="left:46.09%;top:61.37%;width:10.08%;--mx:54.859%;--my:62.689%;--mw:19.462%">
+      <img class="piece" data-enter="fruit" src="__PC_grape__" alt="" style="left:83.5%;top:28%;width:31.05%;--mx:57.809%;--my:61.682%;--mw:44.95%">
+    </div>
+    <div class="txt"><p>Доска, асфальт и сочный виноград. Куда и как ехать — решаешь сам.</p><a class="btn-p" href="#order" style="--btn-sh:#E0E400;--btn-tx:#8B30B4"><span class="btn-sh" aria-hidden="true"></span><span class="btn-face" aria-hidden="true"></span><span class="btn-t">хочу попробовать!</span></a></div>
+  </section>
+
+  <section class="screen story gamer" data-can="left" data-name="Геймер · банка слева" style="--fg:#8B30B4">
+    <h2 class="h" aria-label="Ещё один раунд">__SVG_gamer__</h2>
+    <div class="mh" aria-hidden="true" style="--x:16.4;--y:78.7;--w:249.5">__SVG_m_gamer__</div>
+    <div class="ill collage" aria-hidden="true" style="aspect-ratio:1271.5/600.0">
+      <img class="piece" data-enter="figure" src="__PC_gamer__" alt="" style="left:0.000%;top:0.000%;width:79.591%;--mx:-0.834%;--my:39.19%;--mw:124.7%">
+      <img class="piece" data-enter="figure" src="__PC_hand1__" alt="" style="left:-7.432%;top:-9.667%;width:42.981%;--mx:-12.421%;--my:35.879%;--mw:67.327%">
+      <img class="piece" data-enter="fruit" src="__PC_lemon__" alt="" style="left:-31.3%;top:-84.3%;width:35.65%;--mx:0.22%;--my:61.354%;--mw:51.13%">
+    </div>
+    <div class="txt"><p>Лимон бодрит не хуже новой катки. Глоток — и снова в игру.</p><a class="btn-p" href="#order" style="--btn-sh:#8B30B4;--btn-tx:#8B30B4"><span class="btn-sh" aria-hidden="true"></span><span class="btn-face" aria-hidden="true"></span><span class="btn-t">хочу попробовать!</span></a></div>
+  </section>
+
+  <section class="screen story bmx" data-can="left" data-name="BMX · банка слева" style="--fg:#ffffff;--h:#F92727;--ill-x:4%;--ill-w:calc(60*var(--sc))">
+    <h2 class="h" aria-label="Пока солнце не село">__SVG_bmx__</h2>
+    <div class="mh" aria-hidden="true" style="--x:13;--y:94.4;--w:322.2">__SVG_m_bmx__</div>
+    <div class="ill collage" aria-hidden="true" style="aspect-ratio:1298/793.5">
+      <img class="piece" data-enter="figure" src="__BMX_rider__" alt="" style="left:10.555%;top:0.000%;width:89.445%;--mx:0.613%;--my:36.583%;--mw:143.066%">
+      <img class="piece" data-enter="figure" src="__BMX_shape__" alt="" style="left:76.733%;top:22.684%;width:23.190%">
+      <img class="piece" data-enter="figure" src="__BMX_ramp__" alt="" style="left:-3.005%;top:59.672%;width:52.735%;--mx:-10.933%;--my:83.3%;--mw:77.377%">
+      <img class="piece" data-enter="fruit" src="__BMX_orange__" alt="" style="left:-6%;top:43%;width:35.3%;--mx:5.112%;--my:59.609%;--mw:54.153%">
+    </div>
+    <div class="txt"><p>С первого раза трюк не вышел. С десятого тоже. Глоток Yaps с энергией апельсина — теперь точно всё получится!</p><a class="btn-p" href="#order" style="--btn-sh:#F92727;--btn-tx:#F92727"><span class="btn-sh" aria-hidden="true"></span><span class="btn-face" aria-hidden="true"></span><span class="btn-t">хочу попробовать!</span></a></div>
+  </section>
+
+  <section class="screen story grandpa" data-can="right" data-name="Дед · банка справа" style="--fg:#8B30B4">
+    <h2 class="h" aria-label="молод по привычке">__SVG_grandpa__</h2>
+    <div class="mh" aria-hidden="true" style="--x:17.3;--y:93.8;--w:298.8">__SVG_m_grandpa__</div>
+    <div class="ill collage" aria-hidden="true" style="aspect-ratio:1088.0/628.0">
+      <img class="piece" data-enter="figure" src="__PC_grandpa__" alt="" style="left:0.000%;top:0.000%;width:93.612%">
+      <img class="piece m-only" data-enter="figure" src="__PC_grandpaM__" alt="" style="left:0;top:0;width:0;--mx:-70.123%;--my:29.651%;--mw:202.656%">
+      <img class="piece m-front" data-enter="fruit" src="__PC_apple__" alt="" style="left:63.35%;top:34%;width:39.2%;--mx:57.58%;--my:60.5%;--mw:46.21%">
+    </div>
+    <div class="txt"><p>Про молодильные яблоки слышали все. А он просто бегает по утрам и пьёт Yaps.</p><a class="btn-p" href="#order" style="--btn-sh:#8B30B4;--btn-tx:#8B30B4"><span class="btn-sh" aria-hidden="true"></span><span class="btn-face" aria-hidden="true"></span><span class="btn-t">хочу попробовать!</span></a></div>
+  </section>
+
+  <section class="screen people light" data-name="Люди · по центру">
+    <h2 class="h pl" aria-label="Yapsssss пьют те,">__SVG_peopleL__</h2>
+    <div class="hand l collage" aria-hidden="true" style="aspect-ratio:458.5/426.0">
+      <img class="piece" data-enter="figure" src="__PC_hand2__" alt="" style="left:0.000%;top:0.000%;width:100.000%;--mx:5.461%;--my:49.335%;--mw:39.899%">
+    </div>
+    <div class="hand r collage" aria-hidden="true" style="aspect-ratio:457.0/482.0">
+      <img class="piece" data-enter="figure" src="__PC_hand3__" alt="" style="left:0.000%;top:0.000%;width:100.000%;--mx:36.43%;--my:22.662%;--mw:49.684%">
+    </div>
+    <h2 class="h pr" aria-label="кто двигается">__SVG_peopleR__</h2>
+    <div class="mh" aria-hidden="true" style="--x:12;--y:86.9;--w:177.3">__SVG_m_peopleL__</div><div class="mh" aria-hidden="true" style="--x:143.7;--y:438.4;--w:210">__SVG_m_peopleR__</div>
+    <div class="txt"><p>Движение — это не только спорт. Тренировка, учёба, работа над идеей — Yaps всегда составит компанию.</p></div>
+  </section>
+
+  <section class="screen finale light" id="goods" style="--fg:#001479" data-name="Банка падает рядом с коробкой">
+    <h2 class="h fin-h" aria-label="6 банок по 330 мл"><span class="fin-l">__SVG_finaleA__</span><span class="fin-r">__SVG_finaleB__</span></h2>
+    <div class="mh" aria-hidden="true" style="--x:14.3;--y:86.1;--w:204.5">__SVG_m_finL__</div><div class="mh" aria-hidden="true" style="--x:172;--y:623.9;--w:163.3">__SVG_m_finR__</div>
+  </section>
+
+  <section class="screen pack light" id="order" style="--fg:#001479" data-name="Финал · коробка на углу">
+    <div class="mh" aria-hidden="true" style="--x:12.6;--y:86.5;--w:337.6">__SVG_m_pack__</div>
+    <div class="copy">
+      <h2 class="h" aria-label="Капельки во рту — в пару кликов">__SVG_pack__</h2>
+      <p>Оформите заказ — привезём упаковку целиком.</p>
+      <a class="btn-p" href="#order" style="--btn-sh:#001479;--btn-tx:#FFFFFF;--btn-face:#F92727"><span class="btn-sh" aria-hidden="true"></span><span class="btn-face" aria-hidden="true"></span><span class="btn-t">заказать упаковку</span></a>
+    </div>
+  </section>
+</main>
+
+<footer class="site-foot" id="contacts">
+  <div class="cols">
+    <a class="logo" href="#top" aria-label="Yaps — на главную"><svg viewBox="0 0 85.3778 61.9556" aria-hidden="true" focusable="false"><g><path d="M28.7491 4.85748C30.1778 4.24632 31.9446 3.81342 33.2972 5.79967C22.2989 23.9815 31.4712 54.8701 16.2883 61.0326C10.7089 63.2989 5.08713 61.2957 3.14277 56.0755C-0.0950077 47.3156 7.52181 41.2465 10.1763 44.3872C8.46862 45.8981 7.66552 48.0286 8.46862 49.9724C9.39853 52.3406 11.9008 53.0197 14.158 52.1115C18.1059 50.4987 20.2447 40.3213 21.183 31.7906C21.4366 29.4649 20.4814 31.7821 19.7374 33.1572C17.9453 36.4507 15.164 39.481 13.1182 40.1685C10.2355 41.1277 7.95295 39.8205 6.88778 37.2316C5.06177 32.6649 6.96386 26.3921 8.16429 21.8085C8.69687 19.7883 7.21747 20.2381 6.43127 21.401C5.02795 23.4807 4.20794 25.5433 3.4302 26.9523C2.66936 28.3274 0.801088 28.9471 0.226234 26.0611C-0.551509 22.1735 0.505207 16.5967 6.09312 11.8348C9.13647 9.2374 14.5046 8.78753 15.3922 11.8603C16.3052 14.9924 14.53 19.4148 14.344 26.4685C14.3017 27.8945 14.9273 28.2765 15.9502 27.7078C18.3849 26.2903 21.6734 19.5421 25.8749 8.60927C26.7033 6.47024 28.0306 5.12061 28.7238 4.8405H28.7322L28.7491 4.85748ZM84.6114 20.1448C84.8735 19.7373 85.4568 20.1872 85.2708 20.6286C82.8784 26.1969 75.549 32.2999 69.9104 35.3896C55.6827 43.1649 46.8486 45.4821 40.4153 53.6903C40.0856 54.1147 39.553 54.2675 39.2402 53.8855C36.8224 50.8722 32.3166 49.2 28.318 49.6499C27.5487 49.7432 27.1683 48.8095 27.7431 48.2408C35.5628 40.5165 47.4234 37.0703 57.7454 33.9042C74.2048 28.8622 81.7287 24.6605 84.6114 20.1363V20.1448ZM79.928 0.0531388C83.2081 -0.456155 84.0196 2.85425 83.3856 3.21076C82.8615 3.50785 81.3821 2.8967 82.6079 4.64527C83.5969 6.23257 84.9665 9.05066 85.2961 11.2576C85.9217 15.5102 82.8868 20.671 78.4233 22.3517C77.7132 22.6573 76.9861 22.8271 76.2337 22.8695C73.6976 23.1326 71.2968 22.0631 70.1724 19.9326C68.7691 20.8917 66.3767 22.4366 65.4637 23.243C64.5338 24.6096 63.6292 25.5263 62.1245 26.0441C60.0279 26.7656 58.0159 25.6706 56.824 23.1836C56.7056 24.3804 56.6042 25.5942 56.5112 26.7826C56.4182 30.6872 56.7141 30.5683 58.0582 31.3832C54.347 33.675 49.8412 34.439 50.3991 30.4495C50.5851 29.1678 50.7626 27.886 50.9486 26.6043C51.0163 26.1205 51.0923 25.6367 51.16 25.1528C49.4861 27.7333 47.4741 29.745 45.0817 30.4919C41.4551 31.6463 40.3477 28.8452 40.3223 26.1799C38.3864 30.8145 36.628 33.4034 34.3709 34.3116C32.5449 35.0416 30.0764 34.5663 29.4677 31.2474C28.3687 25.2207 33.6438 11.9536 38.8682 10.3663C41.3114 9.58542 43.1374 11.003 44.0081 13.2438C44.5069 11.6905 45.0057 10.1541 45.5129 8.61776C47.9645 8.21881 49.4777 8.71113 49.7397 9.91646C50.6358 13.838 45.7411 22.9629 49.8496 21.8254C50.2808 21.7066 51.0585 21.1209 51.9039 19.9241C52.5464 15.5017 53.1804 11.0963 53.8229 6.70791C56.3083 6.11373 57.7877 6.73338 58.1935 8.72811C58.2273 8.90636 58.2188 9.13554 58.2358 9.44112C59.7236 6.41931 62.0822 3.94924 64.0942 3.3296C66.0047 2.69298 67.3742 3.78796 68.1351 6.46175C69.2087 10.1796 68.693 15.6375 67.0784 19.8732C68.0421 19.5251 68.9213 19.1432 69.7159 18.7272C69.6736 18.5829 69.6398 18.4302 69.6145 18.2689C68.9466 14.5765 71.1023 8.92334 75.2278 7.97266C77.7977 7.37848 79.1503 8.70264 78.9981 10.2899C78.7868 12.5139 76.1154 15.0434 75.1009 15.8158C75.3884 15.8328 75.6758 15.8158 75.9801 15.7733C78.4655 15.4253 80.4437 13.0911 80.2662 10.6549C80.0379 7.69255 77.561 6.35141 77.096 4.51795C76.5212 2.35345 78.1105 0.299297 79.928 0.0191859V0.0531388ZM43.4079 15.2046C43.1458 14.5425 42.5879 14.2455 41.7594 14.5001C37.9891 15.646 35.0725 26.6043 38.4287 25.3905C39.4685 25.0255 40.4745 23.8966 40.931 22.861C41.7594 20.2891 42.5794 17.7426 43.4164 15.2046H43.4079ZM58.8275 19.8816C62.116 18.7357 62.9867 8.62625 60.0871 9.59391C59.191 9.891 58.4978 11.0539 58.016 12.1658C57.8131 14.0333 57.5256 16.4609 57.272 19.0753C57.4918 19.7968 58.016 20.1702 58.8275 19.8816ZM73.9681 15.5696C75.0418 14.3813 77.1298 10.9945 74.9065 10.6549C72.5564 10.2899 72.0914 13.4136 72.8607 14.6359C73.1481 15.0518 73.537 15.3659 73.9766 15.5696H73.9681Z" fill="currentColor"/></g></svg></a>
+    <div class="col"><span class="cap">разделы</span><a href="#goods">Товары</a><a href="#about">О нас</a><a href="#order">Где купить</a><a href="#contacts">Для опта</a><a href="#sostav">Состав</a><a href="#contacts">Контакты</a></div>
+    <div class="col"><span class="cap">соцсети</span><a href="#" rel="noopener">Instagram</a><a href="#" rel="noopener">Telegram-канал</a></div>
+    <div class="col"><span class="cap">наши контакты</span><span>Магнитогорск,<br>Северный переход, 2</span><a href="tel:+79822963626">+7 (982) 296-36-26</a><a href="mailto:hello@yapssoda.ru">hello@yapssoda.ru</a></div>
+  </div>
+  <div class="legal"><span>© 2026 YAPS</span><a href="#">политика обработки персональных данных</a></div>
+</footer>
+
+<aside class="drawer" id="spec" hidden aria-label="Раскадровка анимации">
+  <button class="tool close" id="closeSpec" type="button">Закрыть</button>
+  <h3>Раскадровка банки</h3>
+  <div class="lead">Позиции даны в центре каждого экрана. Между экранами банка движется по кривой ease-in-out, на 15% скролла у начала и конца экрана стоит на месте, чтобы текст читался. X — доля ширины экрана от центра, поворот Y — вокруг своей оси. Скролл поэкранный: один жест колесом, свайп или стрелка — переход на соседний экран за 0,9 с: сразу с места и с долгим торможением; посадка у коробки — 1,6 с. Следующий жест принимается уже на второй половине перехода. Фон — живая сетка пузырей на всех экранах, она медленно дышит. При переходе новый цвет идёт волной от банки за 1,5 с с мягким разгоном и торможением: каждая ячейка плавно перетекает в новый цвет ~0,3 с, ячейка на фронте волны слегка раздувается. Плотность сетки на экранах: 14 / 22 / 11 / 20 / 22 / 12 / 18 / 16 / 16 ячеек (максимум 22) — лишние ячейки растворяются или вырастают в момент, когда до них доходит волна.</div>
+  <div class="tw"><table>
+    <thead><tr><th>Экран</th><th>Банка</th><th>Положение</th><th>Поворот</th><th>Масштаб</th><th>Переход к следующему</th></tr></thead>
+    <tbody>
+      <tr><td>01</td><td>Hero</td><td>центр, <code>x 0</code></td><td>наклон к зрителю 15°, по Z −7°, логотип анфас</td><td>1</td><td>ложится на бок и доворачивается составом к зрителю</td></tr>
+      <tr><td>02</td><td>Состав</td><td>центр, лёжа</td><td>по Z 90° (крышка влево), по Y до панели состава</td><td>1.45</td><td>встаёт вертикально, уезжает вправо, полный оборот</td></tr>
+      <tr><td>03</td><td>Скейтер</td><td>справа, <code>x +27%</code></td><td>по Z +7°, логотип анфас</td><td>0.9</td><td>перелёт влево, оборот</td></tr>
+      <tr><td>04</td><td>Геймер</td><td>слева, <code>x −27%</code></td><td>по Z −7°</td><td>0.9</td><td>остаётся слева, оборот на месте, наклон меняется</td></tr>
+      <tr><td>05</td><td>BMX</td><td>слева, <code>x −27%</code></td><td>по Z +6°</td><td>0.9</td><td>перелёт вправо, оборот</td></tr>
+      <tr><td>06</td><td>Дед</td><td>справа, <code>x +27%</code></td><td>по Z −6°</td><td>0.9</td><td>в центр, выпрямляется</td></tr>
+      <tr><td>07</td><td>Люди</td><td>центр</td><td>ровно, логотип анфас</td><td>0.85</td><td>открытая коробка с шестью банками въезжает снизу; банка поднимается над точкой перед коробкой (50% перехода), затем падает на поверхность с отскоком (40%)</td></tr>
+      <tr><td>08</td><td>Рядом с коробкой</td><td>стоит на поверхности перед коробкой, правее центра, зазор 40 мм от передней стенки; пара по центру снизу</td><td>камера смотрит сверху под 19°, клапаны раскрыты, логотипы банки и коробки анфас</td><td>0.56</td><td>с момента приземления сцена поворачивается на 45° и уходит вправо; одновременно закрываются клапаны: боковые → задний → передний</td></tr>
+      <tr><td>09</td><td>Финал</td><td>коробка справа, <code>x +20%</code></td><td>поворот на 45°, угол к зрителю; камера опускается до 16° над коробкой; угол обзора сужается 30° → 11° с отъездом, перспектива почти исчезает</td><td>0.74</td><td>—</td></tr>
+    </tbody>
+  </table></div>
+  <ul class="notes">
+    <li>Между экранами банка делает один полный оборот вокруг своей оси, к центру каждого экрана возвращается логотипом к зрителю.</li>
+    <li>На экране 02 панель состава развёрнута к зрителю. Текст на ней в развёртке повёрнут на 90°, поэтому банка ложится крышкой влево — так строки читаются слева направо.</li>
+    <li>Коробка — FEFCO 0201 с макета упаковки, 118 × 178 × 154 мм, белый вариант печати, приезжает открытой с шестью банками. Банка приземляется перед ней, на переднем плане; общая мягкая тень на полу связывает их в одну постановку. Сразу после приземления пара поворачивается как единый объект, клапаны закрываются по ходу поворота.</li>
+    <li>Финальный ракурс получается без смены камеры: угол обзора сужается одновременно с отъездом (dolly zoom), размер коробки в кадре сохраняется, сходимость линий почти пропадает. Камера ниже классической изометрии — 16° вместо 35°, коробка выглядит монументальнее.</li>
+    <li>На мобильном банка уменьшается до 0.6 и смещается на ±22% ширины, текст лежит поверх на подложке.</li>
+  </ul>
+</aside>
+
+<script>
+// shared scroll position in screens (0 … N−1), measured from section centres; used by the background and the can
+window.yapsProgress=()=>{const se=document.querySelectorAll('main > .screen');if(!se.length)return 0;
+  const a=scrollY+innerHeight/2,c=[...se].map(s=>s.offsetTop+s.offsetHeight/2);
+  if(a<=c[0])return 0;for(let i=0;i<c.length-1;i++)if(a<c[i+1])return i+(a-c[i])/(c[i+1]-c[i]);return c.length-1;};
+</script>
+<script>
+  // ── screen-by-screen paging with inertial easing ──
+(() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const screens = () => [...document.querySelectorAll('main > .screen, .site-foot')];
+    const maxY = () => document.documentElement.scrollHeight - innerHeight;
+    const posOf = i => { const s = screens()[i]; if (s.classList.contains('site-foot')) return maxY(); return Math.max(0, Math.min(maxY(), s.offsetTop + s.offsetHeight/2 - innerHeight/2)); };
+    const nearest = () => { const c = scrollY + innerHeight/2; let b = 0, bd = 1e9;
+      screens().forEach((s,i) => { const d = Math.abs(s.offsetTop + s.offsetHeight/2 - c); if (d < bd) { bd = d; b = i; } }); return b; };
+    // inertial curve: starts at speed right away, then a long glide to a stop
+    const glide = t => 1 - Math.pow(1 - t, 3);
+    let idx = nearest(), busy = false, raf = 0, t0 = 0, dur = 1;
+    // a new step is accepted once the current one is past its fast part — lets a user flick through screens
+    const ready = () => !busy || (performance.now() - t0) / (dur*1000) > .4;
+
+    function go(i){
+      const n = screens().length; i = Math.max(0, Math.min(n - 1, i));
+      if (i === idx && Math.abs(scrollY - posOf(i)) < 2) return;
+      const from = idx; idx = i; busy = true; window.yapsMoving = true;
+      screens().forEach((s,k) => s.classList.toggle('leaving', k !== i));
+      dispatchEvent(new CustomEvent('yaps:page', { detail: { to: i } }));
+      const steps = Math.abs(i - from) || 1;
+      // the landing next to the box (screens 7 → 8) gets more time so the drop and the turn read
+      const longHop = from >= 6 && i >= 6 && from !== i;
+      dur = reduce ? .3 : Math.min(1.8, (longHop ? 1.6 : .9) + (steps - 1) * .2);
+      cancelAnimationFrame(raf);
+      const y0 = scrollY, y1 = posOf(i); t0 = performance.now();
+      const step = now => { const t = Math.min(1, (now - t0) / (dur*1000)); scrollTo({ top: y0 + (y1 - y0) * glide(t), behavior: 'instant' });
+        if (t < 1) raf = requestAnimationFrame(step); else { busy = false; window.yapsMoving = false; } };
+      raf = requestAnimationFrame(step);
+    }
+    const inDrawer = e => document.body.classList.contains('menu-open') || (e.target.closest && e.target.closest('#spec'));
+
+    // wheel / trackpad: one gesture = one screen. Deltas add up until a small threshold,
+    // after that the rest of the gesture (incl. the trackpad's inertia tail) is spent.
+    let gLast = 0, gAbs = 0, gPeak = 0, gDir = 0, gSum = 0, gSpent = false;
+    addEventListener('wheel', e => {
+      if (inDrawer(e) || e.ctrlKey) return;
+      e.preventDefault();
+      const now = performance.now();
+      let d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : 0;
+      if (e.deltaMode === 1) d *= 32; else if (e.deltaMode === 2) d *= innerHeight;
+      const abs = Math.abs(d), dir = Math.sign(d); if (!dir) return;
+      // a new push inside a fading tail: the stream had dropped well below its peak and jumps up again
+      const push = gAbs < gPeak * .5 && abs > gAbs * 1.6 && abs > 14;
+      const fresh = now - gLast > 110 || dir !== gDir || push;
+      if (fresh) { gSum = 0; gPeak = 0; gSpent = false; }
+      gLast = now; gAbs = abs; gPeak = Math.max(gPeak, abs); gDir = dir; gSum += abs;
+      if (gSpent || gSum < 18 || !ready()) return;
+      gSpent = true; go(idx + dir);
+    }, { passive: false });
+
+    let ty = null;
+    addEventListener('touchstart', e => { if (!inDrawer(e)) ty = e.touches[0].clientY; }, { passive: true });
+    addEventListener('touchmove', e => { if (ty !== null) e.preventDefault(); }, { passive: false });
+    addEventListener('touchend', e => {
+      if (ty === null) return; const dy = ty - e.changedTouches[0].clientY; ty = null;
+      if (ready() && Math.abs(dy) > 30) go(idx + Math.sign(dy));
+    }, { passive: true });
+
+    addEventListener('keydown', e => {
+      if (document.body.classList.contains('menu-open') || (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]'))) return;
+      const k = e.key, map = { ArrowDown: 1, PageDown: 1, ' ': e.shiftKey ? -1 : 1, ArrowUp: -1, PageUp: -1 };
+      if (k in map) { e.preventDefault(); if (ready()) go(idx + map[k]); }
+      else if (k === 'Home') { e.preventDefault(); go(0); }
+      else if (k === 'End') { e.preventDefault(); go(screens().length - 1); }
+    });
+
+    // in-page links (e.g. «Заказать упаковку») page to their screen
+    document.addEventListener('click', e => {
+      const a = e.target.closest && e.target.closest('a[href^="#"]'); if (!a) return;
+      const t = document.querySelector(a.getAttribute('href')); const s = t && t.closest('main > .screen, .site-foot');
+      if (s) { e.preventDefault(); go(screens().indexOf(s)); }
+    });
+
+    // scrollbar drag or resize: settle on the nearest screen once the scroll stops
+    let idle = 0;
+    addEventListener('scroll', () => { if (busy) return; clearTimeout(idle);
+      idle = setTimeout(() => { if (busy) return; const n = nearest(); if (Math.abs(scrollY - posOf(n)) > 2) { idx = n; go(n); } else idx = n; }, 160); }, { passive: true });
+    addEventListener('resize', () => { if (!busy) scrollTo(0, posOf(idx)); });
+    // header type takes the text colour of the screen under it
+    const head = document.getElementById('siteHead'); let headFg = '';
+    const syncHead = () => { const y = scrollY + 44; const s = screens().find(x => y >= x.offsetTop && y < x.offsetTop + x.offsetHeight);
+      const fg = s && !s.classList.contains('site-foot') ? getComputedStyle(s).getPropertyValue('--fg').trim() : '#fff';
+      if (fg && fg !== headFg) { headFg = fg; head.style.setProperty('--head-fg', fg); document.documentElement.style.setProperty('--head-fg', fg);
+        // light screens (dark type) get the red logo; on dark/saturated screens it stays white
+        head.style.setProperty('--logo-fg', /^#?f{3}(f{3})?$/i.test(fg.replace(/\s/g,'')) || /255,\s*255,\s*255/.test(fg) ? fg : '#F92727'); }
+      const f = document.querySelector('.site-foot'); document.body.classList.toggle('at-foot', scrollY + innerHeight > f.offsetTop + 40);
+      // the fixed layers (bubbles, 3D can and box) scroll away with the last screen instead of staying under the footer
+      const lift = Math.max(0, scrollY + innerHeight - f.offsetTop);
+      const tr = lift ? `translate3d(0,${-lift}px,0)` : '';
+      for (const el of fixedLayers) if (el.style.transform !== tr) el.style.transform = tr; };
+    const fixedLayers = [document.getElementById('gl'), document.getElementById('stage'), document.getElementById('siteHead')];
+    addEventListener('scroll', syncHead, { passive: true }); syncHead();
+    window.yapsGo = go;
+    window.yapsStep = d => { if (ready()) go(idx + d); };
+    document.getElementById('scrollCue').addEventListener('click', () => window.yapsStep(1));
+    // the scroll arrow takes the header colour of the current screen
+  })();
+  // first paint: start aligned to the nearest screen
+</script>
+<script>
+(() => {
+  const canvas = document.getElementById('gl');
+  const gl = canvas.getContext('webgl', { antialias: false, premultipliedAlpha: false });
+  if (!gl) { document.body.style.background = 'var(--red)'; return; }
+  const MAX = 48;
+
+  const vs = `attribute vec2 a; void main(){ gl_Position = vec4(a,0.,1.); }`;
+  const fs = `
+  precision highp float;
+  uniform vec2 uRes;
+  uniform vec3 uSeeds[${MAX}];
+  uniform int uCount;
+  uniform float uK, uT, uColorT, uTime;
+  uniform vec3 uCols[9];
+  uniform float uScreens, uMerge;
+  uniform vec3 uPaper;
+  uniform vec3 uCa, uCb, uPa, uPb; uniform vec2 uOrigin; uniform float uFront, uBand;
+  void main(){
+    vec2 p = (gl_FragCoord.xy - 0.5*uRes) / uRes.y;
+    p.y = -p.y;
+    // 1) nearest seed in a power (weighted) Voronoi diagram: straight cell edges
+    float best = 1e9; vec2 c = vec2(0.); float wc = 0.; float id = 0.;
+    for (int i=0;i<${MAX};i++){ if(i>=uCount) break;
+      vec2 q = p - uSeeds[i].xy; float pd = dot(q,q) - uSeeds[i].z;
+      if (pd < best){ best = pd; c = uSeeds[i].xy; wc = uSeeds[i].z; id = float(i); } }
+    // 2) exact distance to every edge of that cell, smooth-min'ed so corners round off
+    float pc = dot(p-c,p-c) - wc;
+    float s = 0.;
+    for (int i=0;i<${MAX};i++){ if(i>=uCount) break;
+      vec2 o = uSeeds[i].xy - c; float L = length(o);
+      if (L < 1e-5) continue;
+      vec2 q = p - uSeeds[i].xy;
+      float e = ((dot(q,q) - uSeeds[i].z) - pc) / (2.0*L);   // distance to the bisector
+      s += exp(-uK*e); }
+    float edge = -log(s) / uK;          // distance to cell border, rounded at junctions
+    // the net is always open: white seams, no merging
+    float px = 1.0 / uRes.y;
+    float paper = 1.0 - smoothstep(uT - px, uT + px, edge);
+    // colour wave: the front grows from the can; a cell flips once the front reaches its centre
+    float r = fract(sin(id*12.9898 + 4.1)*43758.5453);
+    float dist = length(c - uOrigin) + (r - 0.5)*0.14;
+    // wide band: each cell crossfades for ~0.3 s instead of flipping
+    float k = smoothstep(dist - uBand, dist + uBand, uFront);
+    k = k*k*k*(k*(k*6.0 - 15.0) + 10.0);
+    vec3 col = pow(mix(pow(uCa, vec3(2.2)), pow(uCb, vec3(2.2)), k), vec3(1.0/2.2));   // blend in linear light, no muddy midtones
+    // seam colour follows the same wave, per pixel, so the net changes colour together with the cells
+    float dp = length(p - uOrigin);
+    vec3 netCol = mix(uPa, uPb, smoothstep(dp - uBand, dp + uBand, uFront));
+    gl_FragColor = vec4(mix(col, netCol, paper), 1.0);
+  }`;
+
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s)); return s; };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = n => gl.getUniformLocation(prog, n);
+  const u = { res:U('uRes'), seeds:U('uSeeds'), count:U('uCount'), k:U('uK'), t:U('uT'), ct:U('uColorT'),
+              time:U('uTime'), cols:U('uCols'), paper:U('uPaper'), screens:U('uScreens'), merge:U('uMerge'),
+              ca:U('uCa'), cb:U('uCb'), pa:U('uPa'), pb:U('uPb'), origin:U('uOrigin'), front:U('uFront'), band:U('uBand') };
+
+  const hex = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16)/255);
+  const css = getComputedStyle(document.documentElement);
+  // background sequence: red → violet → yellow → orange → green → blue → red
+  // one colour per screen (9 screens): drops, merge, then a colour per screen, back to red, split
+  const SEQ = ['#FFFFFF','#F92727','#8B30B4','#E0E400','#FF992C','#50F000','#001479','#FFFFFF','#FFFFFF'];
+  // seam (net) colour per screen: white everywhere, red on the finale screens where the bubbles turn white
+  const NET = i => (i === 0 || i >= 7) ? '#F92727' : '#FFFFFF';
+  gl.uniform3fv(u.cols, new Float32Array(SEQ.flatMap(hex)));
+  gl.uniform3fv(u.paper, hex(css.getPropertyValue('--paper').trim()));
+
+  // seeds: a separate layout for every screen-to-screen transition (different count, sizes, places).
+  // Layouts are swapped at whole screens, when the field is solid, so the swap is invisible.
+  // New random layouts on every page load.
+  let layouts = [], seeds = [], layoutIdx = -1, data = new Float32Array(MAX*3);
+  // cells per screen (at 16:9; fewer on narrow screens): the net gets denser or sparser from screen to screen
+  const COUNTS = [14, 22, 11, 20, 22, 12, 18, 16, 16];   // capped at 22 (the gamer screen): denser nets read as noise
+  let big = [], curN = 14, nA = 14, nB = 14;
+  function makeLayout(n, asp){
+    const R = Math.random, m = 0.12;
+    const W = asp + 2*m, H = 1 + 2*m, area = W*H;
+    const r0 = Math.sqrt(area/(n*Math.PI));                // average radius for n bubbles
+    const out = [];
+    for (let tries = 0; out.length < n && tries < 6000; tries++){
+      const rr = r0*(0.65 + 1.1*R()*R());                  // mostly mid-size, a few big ones; no tiny cells
+      const x = (R()-.5)*W, y = (R()-.5)*H;
+      let ok = true;
+      for (const o of out){ if (Math.hypot(x-o.bx, y-o.by) < (rr + o.r)*0.78){ ok = false; break; } }
+      if (!ok) continue;
+      out.push({ bx:x, by:y, r:rr, w:rr*rr*0.55,           // power weight: big radius → big cell
+        ax:rr*(.10+.12*R()), ay:rr*(.10+.12*R()),
+        fx:.25+.35*R(), fy:.25+.35*R(), ph:R()*6.28, pw:R()*6.28, fw:.35+.4*R(), hover:0 });
+    }
+    return out;
+  }
+  function build(){
+    const dpr = Math.min(devicePixelRatio || 1, 1.75);
+    canvas.width = Math.round(innerWidth*dpr); canvas.height = Math.round(innerHeight*dpr);
+    gl.viewport(0,0,canvas.width,canvas.height);
+    const asp = innerWidth/innerHeight;
+    const fit = Math.min(1, Math.max(.55, asp));            // fewer bubbles on a narrow phone screen
+    // one dense set of seeds for the whole page; each screen shows the first n of them.
+    // Seeds are ordered by farthest-point sampling, so any prefix is spread evenly over the screen.
+    const pool = makeLayout(Math.min(MAX, Math.round(Math.max(...COUNTS)*fit)), asp);
+    const ord = [pool.splice(Math.floor(Math.random()*pool.length), 1)[0]];
+    while (pool.length){ let bi = 0, bd = -1;
+      pool.forEach((s,i) => { const d = Math.min(...ord.map(o => Math.hypot(s.bx-o.bx, s.by-o.by))); if (d > bd){ bd = d; bi = i; } });
+      ord.push(pool.splice(bi, 1)[0]); }
+    ord.forEach((s,i) => { s.rank = i; s.a = 0; });
+    big = ord; layouts = [big]; layoutIdx = -1;
+    const k = big.length / Math.max(...COUNTS);
+    // phones: the count varies less from screen to screen (a few big cells appearing at once reads as a jump)
+    const narrow = asp < .8, mean = COUNTS.reduce((a,b)=>a+b)/COUNTS.length;
+    window.__bgN = i => { const c = COUNTS[Math.min(8, i)]; return Math.max(5, Math.round((narrow ? mean + (c - mean)*.35 : c) * k)); };
+    nA = nB = __bgN(Math.min(8, Math.round(window.yapsProgress ? window.yapsProgress() : 0)));
+    big.forEach(s => { s.a = s.rank < nA ? 1 : 0; });
+    gl.uniform2f(u.res, canvas.width, canvas.height);
+  }
+  build(); addEventListener('resize', build);
+
+  let mx = 9, my = 9;
+  addEventListener('pointermove', e => { mx = (e.clientX - innerWidth/2)/innerHeight; my = (e.clientY - innerHeight/2)/innerHeight; });
+  addEventListener('pointerleave', () => { mx = my = 9; });
+
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const K = 52;            // corner rounding: lower = rounder pebbles (was 75)
+  const tGap = 0.0013;     // half-width of the white seam (≈2.5px at 900px viewport height)
+  const ease = x => x<=0?0:x>=1?1:x*x*(3-2*x);
+  const seg = (p,a,b) => ease((p-a)/(b-a));
+
+  let progress = 0, last = performance.now(), time = 0, lastScroll = scrollY, energy = 0;
+
+  // Live net (variant B): the bubbles are always split and slowly breathe.
+  // On a page change the new colour runs through the cells as a wave that starts at the can.
+  const PHONE = () => innerWidth < 760;
+  const WAVE = 2.1, WAVE_M = 2.8;                        // seconds for the front to cross the screen (desktop / phone)
+  const scrIdx = () => Math.round(window.yapsProgress ? window.yapsProgress() : 0);
+  let pa = hex(NET(Math.min(8, scrIdx()))), pb = pa.slice();
+  let ca = hex(SEQ[Math.min(8, scrIdx())]), cb = ca.slice(), front = -1, R = 1, wT0 = 0, waving = false, ox = 0, oy = 0;
+  const outQ = x => x < .5 ? 2*x*x : 1 - Math.pow(-2*x + 2, 2)/2;   // soft start and soft stop
+  addEventListener('yaps:page', e => {
+    const to = Math.min(8, e.detail.to);
+    // a wave still running: cells past the middle already show the new colour, so continue from there
+    if (waving && (performance.now() - wT0) / ((PHONE() ? WAVE_M : WAVE)*1000) > .5){ ca = cb; nA = nB; pa = pb; }
+    cb = hex(SEQ[to]); nB = __bgN(to); pb = hex(NET(to));
+    const sec = document.querySelectorAll('main > .screen')[to], side = sec && sec.dataset.can;
+    const asp = innerWidth / innerHeight;
+    const cw = Math.min(innerWidth, Math.max(1280, .8889*Math.min(innerWidth, 1.7778*innerHeight))) / innerWidth;
+    ox = side === 'right' ? asp*cw*.27 : side === 'left' ? -asp*cw*.27 : 0; oy = .04;
+    R = Math.hypot(asp/2 + Math.abs(ox), .5 + Math.abs(oy)) + (PHONE() ? .62 : .45);   // past the far corner by more than the crossfade band
+    wT0 = performance.now(); waving = true; front = 0;
+  });
+  // wheel smoothing is off: the pager below owns wheel/touch/keys and moves one screen per gesture
+  const lenis = null;   // paging below drives the scroll itself
+
+
+  function frame(now){
+    if (lenis) lenis.raf(now);
+    const dt = Math.min((now-last)/1000, .05); last = now;
+    const max = document.documentElement.scrollHeight - innerHeight;
+    const target = max > 0 ? scrollY/max : 0;
+    progress += (target - progress) * (1 - Math.exp(-dt*14));
+    const prog = progress;
+    let kW = 1;
+    if (waving){ kW = Math.min(1, (now - wT0) / ((reduce ? .3 : PHONE() ? WAVE_M : WAVE)*1000)); front = R * outQ(kW); if (kW >= 1){ waving = false; ca = cb; nA = nB; pa = pb; front = -1; } }
+    energy += ((waving ? 1 : 0) - energy) * (1 - Math.exp(-dt*1.8)); lastScroll = scrollY;
+    time += dt * (reduce ? .15 : (.55 + energy*.9));
+
+    gl.uniform3fv(u.ca, ca); gl.uniform3fv(u.cb, cb); gl.uniform3fv(u.pa, pa); gl.uniform3fv(u.pb, pb); gl.uniform2f(u.origin, ox, oy); gl.uniform1f(u.front, front); gl.uniform1f(u.band, PHONE() ? .5 : .32);
+    const tVal = tGap;
+
+    // one layout for the whole page: the net never swaps under the viewer
+    if (seeds !== big){ seeds = big; gl.uniform1i(u.count, seeds.length); }
+    for (let i=0;i<seeds.length;i++){
+      const s = seeds[i];
+      const x = s.bx + s.ax*Math.sin(time*s.fx + s.ph);
+      const y = s.by + s.ay*Math.cos(time*s.fy + s.ph*1.3);
+      const near = Math.exp(-((x-mx)**2 + (y-my)**2)/0.03);
+      s.hover += (near - s.hover) * (1 - Math.exp(-dt*5));
+      // the cell the front is passing swells a little, so the wave reads as a push through the net
+      const dO = Math.hypot(x-ox, y-oy);
+      const ring = waving ? Math.exp(-((dO - front)**2)/0.05) * Math.sin(Math.PI*kW) * .7 : 0;
+      // cells appear / dissolve when the wave reaches them: the weight slides to a deep negative and neighbours take the space
+      const n = (waving && dO > front) ? nA : nB;
+      s.a += ((s.rank < n ? 1 : 0) - s.a) * (1 - Math.exp(-dt*(PHONE() ? .9 : 1.6)));
+      const life = s.a*s.a*s.a*(s.a*(s.a*6 - 15) + 10);
+      const w = s.w*(1 + 0.18*Math.sin(time*s.fw + s.pw)) + 0.022*s.hover + 0.03*ring;
+      data[i*3] = x; data[i*3+1] = y;
+      data[i*3+2] = -0.6 + (w + 0.6)*life;
+    }
+    gl.uniform3fv(u.seeds, data);
+    gl.uniform1f(u.k, K); gl.uniform1f(u.t, tVal); gl.uniform1f(u.time, time);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+<script>
+// Stop-motion "boil" for collage illustrations: steps at ~10 fps, every layer gets a small random
+// offset / tilt / scale and a freshly jittered polygon cut, like paper re-cut for every frame.
+(() => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const FPS = 10, R = Math.random;
+  const groups = [...document.querySelectorAll('.collage')];
+  const live = new Set();
+  const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? live.add(e.target) : live.delete(e.target)), { threshold: .05 });
+  groups.forEach(g => io.observe(g));
+  // polygon hugging the layer box: 4–6 points per side, pushed inward by up to `cut` %
+  function recut(cut){
+    const pts = [], side = (ax, ay, bx, by, nx, ny) => {
+      const n = 4 + (R()*3|0);
+      for (let i = 0; i < n; i++){ const t = i/n + (R()-.5)*.08, d = R()*cut;
+        pts.push(`${(ax + (bx-ax)*t + nx*d).toFixed(2)}% ${(ay + (by-ay)*t + ny*d).toFixed(2)}%`); } };
+    side(0,0,100,0, 0,1); side(100,0,100,100, -1,0); side(100,100,0,100, 0,-1); side(0,100,0,0, 1,0);
+    return `polygon(${pts.join(',')})`;
+  }
+  function tick(){
+    for (const g of live) for (const p of g.querySelectorAll('.piece')){
+      const big = p.width > g.clientWidth*.6;                   // the main figure moves less than the props
+      const a = big ? .5 : 1;
+      let fy = 0, fr = 0, fs = 0;
+      if (p.classList.contains('doodle')){                       // doodles: own slow float and sway, each on its own phase
+        if (p._ph === undefined){ p._ph = R()*6.283; p._sp = .8 + R()*.6; }
+        const T = performance.now()/1000*p._sp + p._ph;
+        fy = Math.sin(T*2.1)*7; fr = (+p.dataset.rot || 0) + Math.sin(T*1.3)*9; fs = Math.sin(T*1.7)*.05;
+      }
+      p.style.transform = `translate(${((R()-.5)*1.4*a).toFixed(2)}%,${((R()-.5)*1.6*a + fy).toFixed(2)}%) rotate(${((R()-.5)*2.4*a + fr).toFixed(2)}deg) scale(${(1 + (R()-.5)*.03*a + fs).toFixed(3)})`;
+      p.style.clipPath = recut(big ? 1.6 : 3.2);
+    }
+  }
+  // button plates: same stop-motion twitch and re-cut as the collage layers
+  const plates = [...document.querySelectorAll('.btn-sh')];
+  function tickPlates(){
+    for (const p of plates){
+      const r = p.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) continue;
+      const j = () => ((R()-.5)*1.6).toFixed(2);
+      p.style.transform = `translate(calc(.5em + ${((R()-.5)*3).toFixed(1)}px), calc(.5em + ${((R()-.5)*3).toFixed(1)}px)) rotate(${((R()-.5)*1.6).toFixed(2)}deg)`;
+      p.style.clipPath = `polygon(${(3.8+ +j()).toFixed(2)}% ${j()}%, ${(100+ +j()).toFixed(2)}% ${j()}%, ${(96.2+ +j()).toFixed(2)}% ${(100+ +j()).toFixed(2)}%, ${j()}% ${(100+ +j()).toFixed(2)}%)`;
+    }
+  }
+  setInterval(() => { if (window.yapsMoving) return; tick(); tickPlates(); }, 1000/FPS);
+  // decode every collage photo once at load, so the first visit to a screen doesn't stall on image decoding
+  document.querySelectorAll('.collage img').forEach(im => { im.decoding = 'async'; if (im.decode) im.decode().catch(() => {}); });
+
+  // Entrance on arrival at a collage screen: 1) the figure pops in, 2) the can lands (page move ≈ .9 s),
+  // 3) the fruit shoots out from behind the can to its place. Stepped at 12 fps to stay in the stop-motion feel.
+  const screens = [...document.querySelectorAll('main > .screen')];
+  const STEP = 1000/12, T_FIG = 300, D_FIG = 420, T_FRUIT = 980, D_FRUIT = 560;
+  const backOut = x => { const c = 1.9; return 1 + (c+1)*Math.pow(x-1,3) + c*Math.pow(x-1,2); };
+  function hideAll(g){ g.querySelectorAll('[data-enter]').forEach(p => { p.style.opacity = 0; p.style.scale = '.6'; p.style.translate = '0px 0px'; }); }
+  function play(g){
+    hideAll(g);
+    const t0 = performance.now(); let last = -1;
+    const fruits = [...g.querySelectorAll('[data-enter="fruit"]')], figs = [...g.querySelectorAll('[data-enter="figure"]')];
+    let from = null;
+    (function f(now){
+      const t = Math.floor((now - t0)/STEP)*STEP;           // quantised time
+      if (t !== last){ last = t;
+        const k = Math.min(1, Math.max(0, (t - T_FIG)/D_FIG));
+        figs.forEach((p,i) => { const ki = Math.min(1, Math.max(0, k*1.25 - i*.12));
+          p.style.opacity = ki > 0 ? 1 : 0; p.style.scale = ki > 0 ? (.86 + .14*backOut(ki)).toFixed(3) : '.6'; });
+        const q = (t - T_FRUIT)/D_FRUIT;
+        if (q >= 0 && !from){                               // measure once: can centre → fruit centre
+          const c = window.__canXY || [innerWidth*.3, innerHeight*.5];
+          from = fruits.map(p => { p.style.translate = '0px 0px'; p.style.scale = '1'; const r = p.getBoundingClientRect();
+            return [c[0] - (r.left + r.width/2), c[1] - (r.top + r.height/2)]; });
+        }
+        fruits.forEach((p,i) => {
+          if (q < 0){ p.style.opacity = 0; return; }
+          const e = backOut(Math.min(1, q)), d = from[i];
+          p.style.opacity = 1;
+          p.style.translate = `${(d[0]*(1-e)).toFixed(1)}px ${(d[1]*(1-e)).toFixed(1)}px`;
+          p.style.scale = (.25 + .75*e).toFixed(3);
+          p.style.rotate = `${((1-Math.min(1,q))*-40).toFixed(1)}deg`;
+        });
+      }
+      if (now - t0 < T_FRUIT + D_FRUIT + STEP) requestAnimationFrame(f);
+      else g.querySelectorAll('[data-enter]').forEach(p => { p.style.opacity = 1; p.style.scale = '1'; p.style.translate = '0px 0px'; p.style.rotate = '0deg'; });
+    })(t0);
+  }
+  addEventListener('yaps:page', e => {
+    const s = screens[e.detail.to], gs = s ? [...s.querySelectorAll('.collage')] : [];
+    // screens being left reset once they are out of view, so the entrance replays next time
+    groups.forEach(x => { if (!gs.includes(x)) setTimeout(() => { if (!live.has(x)) hideAll(x); }, 1100); });
+    gs.forEach(play);
+  });
+})();
+</script>
+<script>
+// Count-up for the benefit numbers, drawn with TT Bluescreens digit outlines (the font itself isn't on the page).
+(() => {
+  const G = {"0":{"a":37,"w":48,"d":"M13.86 129.96C4.62 129.96 0 125.1 0 115.38C0 112.74 0.24 110.22 0.72 107.82L16.02 20.34C17.22 13.14 19.2 7.97999 21.96 4.86C24.84 1.62 28.68 -5.72205e-06 33.48 -5.72205e-06C42.72 -5.72205e-06 47.34 4.85999 47.34 14.58C47.34 17.1 47.1 19.56 46.62 21.96L31.5 109.44C30.3 116.76 28.26 122.04 25.38 125.28C22.5 128.4 18.66 129.96 13.86 129.96ZM14.76 117.36C15.6 117.36 16.26 117 16.74 116.28C17.22 115.44 17.64 114 18 111.96L34.38 18.18C34.62 16.5 34.74 15.48 34.74 15.12C34.74 13.44 34.08 12.6 32.76 12.6C31.92 12.6 31.26 13.02 30.78 13.86C30.3 14.58 29.88 15.96 29.52 18L13.14 111.78L12.78 114.66C12.78 116.46 13.44 117.36 14.76 117.36Z","x":0,"y":0},"1":{"a":26,"w":36,"d":"M12.96 126H0L19.8 14.4L11.34 17.28L13.5 5.22001L24.84 0H35.28L12.96 126Z","x":4.5,"y":1.98},"2":{"a":36,"w":52,"d":"M3.6 107.82C4.68 101.46 5.76 96.66 6.84 93.42C7.8 90.06 9.36 86.34 11.52 82.26C13.68 78.18 17.46 71.76 22.86 63C27.9 54.72 31.32 47.94 33.12 42.66C35.04 37.38 36.96 29.22 38.88 18.18C39 17.58 39.06 16.8 39.06 15.84C39.06 13.68 38.28 12.6 36.72 12.6C35.76 12.6 34.98 13.02 34.38 13.86C33.78 14.7 33.3 16.14 32.94 18.18L29.34 37.8H16.38L19.26 21.24C20.58 13.8 22.68 8.4 25.56 5.04C28.56 1.68 32.52 0 37.44 0C47.04 0 51.84 4.98 51.84 14.94C51.84 16.98 51.66 19.08 51.3 21.24C49.38 31.68 47.28 39.9 45 45.9C42.84 51.78 39 59.46 33.48 68.94C28.56 77.1 25.14 82.92 23.22 86.4C21.42 89.88 20.1 92.88 19.26 95.4C18.54 97.8 17.76 101.4 16.92 106.2L15.3 114.84H22.68L26.28 94.68H38.52L32.58 127.98H0L3.6 107.82Z","x":0,"y":0},"3":{"a":35,"w":51,"d":"M13.5 127.98C4.5 127.98 0 122.88 0 112.68C0 110.64 0.18 108.36 0.54 105.84L4.14 85.68H17.28L12.96 109.8C12.84 110.4 12.78 111.18 12.78 112.14C12.78 114.3 13.56 115.38 15.12 115.38C16.8 115.38 18 113.52 18.72 109.8L25.56 71.46C25.8 69.78 25.92 68.64 25.92 68.04C25.92 66.24 25.5 64.98 24.66 64.26C23.82 63.42 22.5 63 20.7 63H14.4L16.56 50.76L36.72 12.24H17.64L19.8 0H50.94L48.6 12.24L28.26 50.94C31.5 51.06 34.14 52.44 36.18 55.08C38.22 57.72 39.24 61.26 39.24 65.7C39.24 67.38 39.06 69.12 38.7 70.92L32.22 107.46C30.9 114.66 28.74 119.88 25.74 123.12C22.74 126.36 18.66 127.98 13.5 127.98Z","x":0,"y":1.98},"4":{"a":38,"w":49,"d":"M26.1 126H13.68L18.54 98.64H0L2.16 86.22L30.24 0H48.42L33.12 86.22H38.16L36 98.64H30.96L26.1 126ZM33.84 17.46L14.04 86.22H20.7L34.2 17.46H33.84Z","x":0,"y":1.98},"5":{"a":37,"w":52,"d":"M13.68 127.98C9 127.98 5.58 126.66 3.42 124.02C1.14 121.26 0 117.48 0 112.68C0 110.64 0.18 108.36 0.54 105.84L4.32 85.68H17.28L12.96 109.8C12.84 110.4 12.78 111.18 12.78 112.14C12.78 114.3 13.56 115.38 15.12 115.38C15.96 115.38 16.62 114.96 17.1 114.12C17.7 113.28 18.24 111.84 18.72 109.8L27.72 58.86C28.08 57.42 28.26 56.22 28.26 55.26C28.26 53.82 27.78 53.1 26.82 53.1C25.86 53.1 25.02 53.76 24.3 55.08C23.58 56.28 22.86 58.5 22.14 61.74H9.9L20.88 0H51.3L48.96 12.24H30.78L24.84 46.62C27.72 42.78 30.9 40.86 34.38 40.86C39.42 40.86 41.94 43.92 41.94 50.04C41.94 51.48 41.76 53.22 41.4 55.26L32.22 107.46C30.9 114.66 28.74 119.88 25.74 123.12C22.86 126.36 18.84 127.98 13.68 127.98Z","x":0,"y":1.98},"6":{"a":38,"w":49,"d":"M13.68 129.96C9 129.96 5.52 128.64 3.24 126C1.08 123.36 0 119.7 0 115.02C0 112.5 0.24 110.1 0.72 107.82L16.2 19.98C17.4 13.02 19.44 7.98 22.32 4.86C25.32 1.62 29.28 0 34.2 0C38.88 0 42.36 1.32 44.64 3.96C46.92 6.48 48.06 9.96 48.06 14.4C48.06 16.08 47.88 17.94 47.52 19.98L44.64 36.18H31.68L34.74 18.36L35.1 15.48C35.1 13.56 34.44 12.6 33.12 12.6C31.32 12.6 30.06 14.52 29.34 18.36L23.58 51.84C26.82 48.12 30 46.26 33.12 46.26C38.52 46.26 41.22 49.44 41.22 55.8C41.22 57.24 41.04 58.98 40.68 61.02L32.04 109.44C30.84 116.64 28.74 121.86 25.74 125.1C22.86 128.34 18.84 129.96 13.68 129.96ZM14.94 117.36C16.74 117.36 18 115.5 18.72 111.78L27 64.62C27.36 62.94 27.54 61.68 27.54 60.84C27.54 59.16 27 58.32 25.92 58.32C25.2 58.32 24.42 58.8 23.58 59.76C22.74 60.6 22.08 61.8 21.6 63.36L12.96 111.78C12.72 113.22 12.6 114.06 12.6 114.3C12.6 116.34 13.38 117.36 14.94 117.36Z","x":0,"y":0},"7":{"a":31,"w":48,"d":"M12.42 126H0L32.94 11.52H17.46L19.62 0H47.52L45.54 11.16L12.42 126Z","x":0,"y":1.98},"8":{"a":38,"w":49,"d":"M13.14 129.96C8.58 129.96 5.22 128.64 3.06 126C1.02 123.24 0 119.46 0 114.66C0 112.62 0.18 110.34 0.54 107.82L5.76 79.56C6.36 75.48 7.26 72.18 8.46 69.66C9.78 67.14 11.52 65.16 13.68 63.72C11.64 61.08 10.62 57.9 10.62 54.18C10.62 52.74 10.8 51.12 11.16 49.32L16.2 21.24C17.52 13.56 19.56 8.1 22.32 4.86C25.2 1.62 29.22 0 34.38 0C39.18 0 42.66 1.32 44.82 3.96C47.1 6.48 48.24 10.02 48.24 14.58C48.24 15.9 48 18.12 47.52 21.24L42.48 49.32C41.28 56.4 38.82 61.2 35.1 63.72C37.14 66.36 38.16 69.48 38.16 73.08C38.16 75.12 37.92 77.28 37.44 79.56L32.04 109.44C30.72 116.64 28.56 121.86 25.56 125.1C22.68 128.34 18.54 129.96 13.14 129.96ZM25.56 57.24C27.48 57.24 28.68 55.26 29.16 51.3L34.92 18.18L35.28 15.3C35.28 13.5 34.62 12.6 33.3 12.6C32.46 12.6 31.74 13.02 31.14 13.86C30.54 14.58 30.06 16.02 29.7 18.18L23.94 51.3L23.58 54.18C23.58 56.22 24.24 57.24 25.56 57.24ZM14.94 117.36C16.74 117.36 18 115.5 18.72 111.78L24.84 76.68C25.08 75.84 25.2 74.7 25.2 73.26C25.2 71.1 24.54 70.02 23.22 70.02C22.14 70.02 21.3 70.56 20.7 71.64C20.1 72.72 19.62 74.4 19.26 76.68L12.96 111.78C12.72 113.22 12.6 114.06 12.6 114.3C12.6 116.34 13.38 117.36 14.94 117.36Z","x":0,"y":0},"9":{"a":38,"w":49,"d":"M14.04 129.96C9.24 129.96 5.7 128.64 3.42 126C1.14 123.36 0 119.88 0 115.56C0 113.76 0.18 111.9 0.54 109.98L3.42 93.78H16.38L13.32 111.6L12.96 114.48C12.96 116.4 13.62 117.36 14.94 117.36C15.9 117.36 16.62 116.94 17.1 116.1C17.7 115.26 18.24 113.76 18.72 111.6L24.66 77.94C21.54 81.78 18.36 83.7 15.12 83.7C9.72 83.7 7.02 80.58 7.02 74.34C7.02 72.66 7.2 70.86 7.56 68.94L16.02 20.52C17.22 13.32 19.26 8.1 22.14 4.86C25.14 1.62 29.22 0 34.38 0C39.06 0 42.48 1.38 44.64 4.14C46.92 6.78 48.06 10.44 48.06 15.12C48.06 17.28 47.88 19.56 47.52 21.96L31.86 109.98C30.66 116.82 28.62 121.86 25.74 125.1C22.86 128.34 18.96 129.96 14.04 129.96ZM22.32 71.46C23.04 71.46 23.76 71.04 24.48 70.2C25.32 69.36 25.98 68.16 26.46 66.6L35.28 18.18C35.4 17.58 35.46 16.86 35.46 16.02C35.46 13.74 34.68 12.6 33.12 12.6C32.28 12.6 31.56 13.02 30.96 13.86C30.36 14.58 29.88 16.02 29.52 18.18L21.06 65.34C20.7 66.9 20.52 68.16 20.52 69.12C20.52 70.68 21.12 71.46 22.32 71.46Z","x":0,"y":0},"%":{"a":72,"w":64,"d":"M11.52 70.56C8.04 70.56 5.22 69.54 3.06 67.5C1.02 65.46 0 62.58 0 58.86C0 58.26 0.12 57.12 0.36 55.44L7.56 15.12C8.52 9.72 10.14 5.88 12.42 3.6C14.7 1.2 18 0 22.32 0C25.8 0 28.56 1.02 30.6 3.06C32.64 5.1 33.66 7.92 33.66 11.52C33.66 12.24 33.54 13.44 33.3 15.12L26.1 55.44C25.14 60.84 23.52 64.74 21.24 67.14C18.96 69.42 15.72 70.56 11.52 70.56ZM12.42 127.8H2.34L50.76 1.8H60.84L12.42 127.8ZM12.24 61.74C13.32 61.74 14.1 61.32 14.58 60.48C15.18 59.64 15.66 58.2 16.02 56.16L23.4 14.4C23.52 13.8 23.58 13.02 23.58 12.06C23.58 9.9 22.86 8.82 21.42 8.82C20.34 8.82 19.5 9.3 18.9 10.26C18.42 11.1 18.06 12.48 17.82 14.4L10.44 56.16C10.2 57.6 10.08 58.5 10.08 58.86C10.08 60.78 10.8 61.74 12.24 61.74ZM41.58 129.42C38.1 129.42 35.28 128.4 33.12 126.36C31.08 124.32 30.06 121.44 30.06 117.72C30.06 117.12 30.18 115.98 30.42 114.3L37.62 73.98C38.58 68.58 40.2 64.74 42.48 62.46C44.76 60.06 48.06 58.86 52.38 58.86C55.86 58.86 58.62 59.88 60.66 61.92C62.7 63.96 63.72 66.78 63.72 70.38C63.72 71.1 63.6 72.3 63.36 73.98L56.16 114.3C55.2 119.7 53.58 123.6 51.3 126C49.02 128.28 45.78 129.42 41.58 129.42ZM42.3 120.6C43.38 120.6 44.16 120.18 44.64 119.34C45.24 118.5 45.72 117.06 46.08 115.02L53.46 73.26C53.58 72.66 53.64 71.88 53.64 70.92C53.64 68.76 52.92 67.68 51.48 67.68C50.4 67.68 49.56 68.16 48.96 69.12C48.48 69.96 48.12 71.34 47.88 73.26L40.5 115.02C40.26 116.46 40.14 117.36 40.14 117.72C40.14 119.64 40.86 120.6 42.3 120.6Z","x":8.74,"y":0.18}};
+  function draw(el, str){
+    let pen = 0, minX = 1e9, maxX = -1e9, paths = '';
+    for (const ch of str){ const g = G[ch]; if (!g) continue;
+      const x = pen + g.x; minX = Math.min(minX, x); maxX = Math.max(maxX, x + g.w);
+      paths += `<path transform="translate(${x} ${g.y})" d="${g.d}"/>`; pen += g.a; }
+    const w = maxX - minX;
+    el.innerHTML = `<svg aria-hidden="true" focusable="false" viewBox="${minX} 0 ${w} 130" style="width:${(w/180).toFixed(3)}em;height:${(130/180).toFixed(3)}em" fill="currentColor">${paths}</svg>`;
+  }
+  const nums = [...document.querySelectorAll('.num')];
+  nums.forEach(el => draw(el, el.dataset.to + (el.dataset.suffix || '')));
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const screens = [...document.querySelectorAll('main > .screen')];
+  const ease = x => 1 - Math.pow(1 - x, 3);
+  function run(el, delay){
+    const a = +el.dataset.from, b = +el.dataset.to, suf = el.dataset.suffix || '', D = 1300 + Math.min(900, Math.abs(b - a)*6);
+    let t0 = null, last = null;
+    draw(el, a + suf);
+    const f = now => { if (t0 === null) t0 = now + delay;
+      const k = Math.min(1, Math.max(0, (now - t0)/D)), v = Math.round(a + (b - a)*ease(k));
+      if (v !== last){ last = v; draw(el, v + suf); }
+      if (k < 1) requestAnimationFrame(f); };
+    requestAnimationFrame(f);
+  }
+  addEventListener('yaps:page', e => {
+    const s = screens[e.detail.to]; if (!s) return;
+    s.querySelectorAll('.num').forEach((el, i) => run(el, 350 + i*180));
+  });
+})();
+</script>
+<script>
+// mobile menu: burger opens a full-screen red sheet, the cross (in the burger's place) or Esc closes it
+(() => {
+  const menu = document.getElementById('mMenu'), open = document.getElementById('burger'), close = document.getElementById('menuClose');
+  function set(on){
+    if (on){ menu.hidden = false; requestAnimationFrame(() => menu.classList.add('on')); close.focus(); }
+    else { menu.classList.remove('on'); setTimeout(() => { if (!menu.classList.contains('on')) menu.hidden = true; }, 250); open.focus(); }
+    document.body.classList.toggle('menu-open', on); open.setAttribute('aria-expanded', on);
+  }
+  open.addEventListener('click', () => set(true));
+  close.addEventListener('click', () => set(false));
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) set(false); });
+  // menu links: close first, then the page-level handler pages to the screen
+  menu.addEventListener('click', e => { if (e.target.closest('a[href^="#"]')) { menu.classList.remove('on'); menu.hidden = true; document.body.classList.remove('menu-open'); open.setAttribute('aria-expanded', false); } }, true);
+})();
+</script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const WRAP='data:image/webp;base64,__WRAP__';
+const LOGO_U=0.643, COMP_U=0.209;            // label u of logo centre and composition panel centre
+const TAU=Math.PI*2;
+const faceU=u=>TAU*(LOGO_U-u);                // can spin that brings label point u to the front
+
+const stage=document.getElementById('stage');
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,innerWidth<760?3:1.75));
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+stage.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(30,1,.1,100);camera.position.set(0,0,17);
+
+// soft studio reflections: broad vertical light/dark bands (satin aluminium)
+function studio(){const W=2048,H=1024,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+  g.fillStyle='#8e9298';g.fillRect(0,0,W,H);g.filter='blur(38px)';
+  const band=(cx,w,col)=>{g.fillStyle=col;g.fillRect(cx-w/2,-100,w,H+200);};
+  band(1536,700,'#a9adb3');band(1330,150,'#f4f5f7');band(1720,110,'#e9ebee');
+  band(1450,90,'#6e7278');band(1640,70,'#7b7f85');band(1060,220,'#5e6268');band(2020,240,'#5e6268');band(512,700,'#cfd2d6');
+  g.filter='none';const top=g.createLinearGradient(0,0,0,H);top.addColorStop(0,'rgba(255,255,255,.55)');top.addColorStop(.35,'rgba(255,255,255,0)');top.addColorStop(.75,'rgba(0,0,0,0)');top.addColorStop(1,'rgba(0,0,0,.35)');
+  g.fillStyle=top;g.fillRect(0,0,W,H);
+  const t=new THREE.CanvasTexture(c);t.mapping=THREE.EquirectangularReflectionMapping;t.colorSpace=THREE.SRGBColorSpace;return t;}
+const pmrem=new THREE.PMREMGenerator(renderer);scene.environment=pmrem.fromEquirectangular(studio()).texture;
+const key=new THREE.DirectionalLight(0xffffff,1.8);key.position.set(3,6,8);scene.add(key);
+scene.add(new THREE.HemisphereLight(0xffffff,0x8a8f95,.5));
+
+function brushed(base,spread){const c=document.createElement('canvas');c.width=8;c.height=2048;const g=c.getContext('2d');
+  for(let y=0;y<2048;y++){const v=base+(Math.random()-.5)*spread+(Math.random()<.015?(Math.random()-.5)*spread*1.5:0)|0;g.fillStyle=`rgb(${v},${v},${v})`;g.fillRect(0,y,8,1);}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1,8);return t;}
+const alu=new THREE.MeshPhysicalMaterial({color:0xeef0f3,metalness:1,roughness:.34,roughnessMap:brushed(150,28),bumpMap:brushed(128,60),bumpScale:.25,clearcoat:.15,clearcoatRoughness:.3});
+const lidMat=new THREE.MeshPhysicalMaterial({color:0xf1f3f6,metalness:1,roughness:.17,clearcoat:.3,clearcoatRoughness:.1});
+const tabMat=new THREE.MeshPhysicalMaterial({color:0xf4f6f8,metalness:1,roughness:.14,clearcoat:.5,clearcoatRoughness:.08});
+const lineMat=new THREE.MeshPhysicalMaterial({color:0x9aa0a7,metalness:1,roughness:.35});
+
+// shared can geometry
+const lathe=pts=>new THREE.LatheGeometry(pts.map(([x,y])=>new THREE.Vector2(x,y)),128);
+const G={};
+G.body=lathe([[0,-2.4],[.45,-2.44],[.74,-2.52],[.84,-2.56],[.92,-2.54],[.975,-2.48],[1,-2.4],[1,2.08],[.995,2.15],[.98,2.22],[.955,2.29],[.925,2.35],[.905,2.39],[.9,2.415],[.912,2.43],[.926,2.45],[.934,2.48],[.934,2.52],[.928,2.55],[.912,2.568],[.893,2.568],[.879,2.55],[.874,2.53]]);
+G.lid=lathe([[.874,2.53],[.866,2.47],[.858,2.42],[.85,2.395],[.836,2.388],[.822,2.4],[.812,2.43],[.795,2.452],[.76,2.458],[.62,2.463],[.4,2.466],[.2,2.47],[0,2.472]]);
+const LY=2.47;
+const ring=(pts,r)=>new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x,z])=>new THREE.Vector3(x,LY+.002,z)),true,'centripetal'),120,r,6,true);
+G.score=ring([[0,.1],[.2,.16],[.33,.32],[.33,.5],[.2,.62],[0,.66],[-.2,.62],[-.33,.5],[-.33,.32],[-.2,.16]],.006);
+G.panel=ring([[0,-.6],[.18,-.45],[.34,-.11],[.45,.22],[.45,.45],[.32,.61],[0,.67],[-.32,.61],[-.45,.45],[-.45,.22],[-.34,-.11],[-.18,-.45]],.011);
+function roundedPoly(v,r){const s=new THREE.Shape(),n=v.length;
+  const pt=(i,k)=>{const a=v[i],b=v[(i+k+n)%n],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy),q=Math.min(r[i],L/2)/L;return[a[0]+dx*q,a[1]+dy*q];};
+  for(let i=0;i<n;i++){const p0=pt(i,-1),p1=pt(i,1);i?s.lineTo(...p0):s.moveTo(...p0);s.quadraticCurveTo(v[i][0],v[i][1],...p1);}return s;}
+const tabShape=roundedPoly([[-.12,.52],[.12,.52],[.19,.08],[.17,-.12],[.07,-.24],[-.07,-.24],[-.17,-.12],[-.19,.08]],[.11,.11,.08,.06,.05,.05,.06,.08]);
+const fh=new THREE.Path();fh.absellipse(0,.31,.098,.07,0,TAU,true);tabShape.holes.push(fh);
+G.tab=new THREE.ExtrudeGeometry(tabShape,{depth:.014,bevelEnabled:true,bevelSize:.022,bevelThickness:.016,bevelSegments:3,curveSegments:32});
+G.rivet=new THREE.CylinderGeometry(.06,.06,.03,24);
+const ASPECT=2102/1500,LH=TAU/ASPECT;
+G.label=new THREE.CylinderGeometry(1.004,1.004,LH,160,1,true);
+const loader=new THREE.TextureLoader();
+const labelTex=loader.load(WRAP);labelTex.colorSpace=THREE.SRGBColorSpace;labelTex.anisotropy=renderer.capabilities.getMaxAnisotropy();
+const labelMat=new THREE.MeshPhysicalMaterial({map:labelTex,transparent:true,alphaTest:.02,metalness:.55,roughness:.3,clearcoat:.9,clearcoatRoughness:.1,polygonOffset:true,polygonOffsetFactor:-2});
+
+function makeCan(){const g=new THREE.Group();
+  g.add(new THREE.Mesh(G.body,alu),new THREE.Mesh(G.lid,lidMat),new THREE.Mesh(G.score,lineMat),new THREE.Mesh(G.panel,lidMat));
+  const t=new THREE.Mesh(G.tab,tabMat);t.rotation.x=-Math.PI/2;t.position.y=LY+.016;g.add(t);
+  const r=new THREE.Mesh(G.rivet,tabMat);r.position.y=LY+.03;g.add(r);
+  const l=new THREE.Mesh(G.label,labelMat);l.rotation.y=-LOGO_U*TAU;l.position.y=-.16;g.add(l);
+  return g;}
+
+// hero can: outer group holds position / tilt (Z then X), inner can spins on its own axis
+const rig=new THREE.Group();rig.rotation.order='ZXY';scene.add(rig);
+const hero=makeCan();rig.add(hero);
+
+// 6-pack box: FEFCO 0201 from the packaging mockup, white print (units = mm, inner 118 × 178 × 154)
+const BOXTEX='data:image/jpeg;base64,__BOXTEX__';
+const BV={OX:195,OY:221,TW:2084,TH:908,FT:225,FB:1125,top:423,bot:928,
+  P:{front:{L:715,R:1302,flap:[715,1302]},left:{L:331,R:715,flap:[331,714]},glue:{L:200,R:331},right:{L:1302,R:1693,flap:[1302,1692]},back:{L:1693,R:2275,flap:[1693,2275]}}};
+const boxTex=loader.load(BOXTEX);boxTex.colorSpace=THREE.SRGBColorSpace;boxTex.anisotropy=renderer.capabilities.getMaxAnisotropy();
+const matOut=new THREE.MeshStandardMaterial({map:boxTex,roughness:.85,metalness:0,side:THREE.FrontSide,envMapIntensity:.6});
+const matIn=new THREE.MeshStandardMaterial({color:0xd9d9d3,roughness:.95,side:THREE.BackSide,envMapIntensity:.6});
+const BH=154,FL=60,IN=2,BW={front:179,left:117,glue:40,right:119,back:177},DIR={front:1,left:-1,glue:-1,right:1,back:1};
+function uvArr(key,region){const c=BV.P[key];let r;
+  if(region==='body')r=[c.L+IN,BV.bot-1,c.R-IN,BV.top+1];
+  else if(region==='top')r=[c.flap[0]+IN,BV.top-1,c.flap[1]-IN,BV.FT+IN];
+  else r=[c.flap[0]+IN,BV.FB-IN,c.flap[1]-IN,BV.bot+1];
+  const u0=(r[0]-BV.OX)/BV.TW,u1=(r[2]-BV.OX)/BV.TW,v0=1-(r[1]-BV.OY)/BV.TH,v1=1-(r[3]-BV.OY)/BV.TH;
+  return[u0,v0,u1,v0,u1,v1,u0,v1];}
+function quad(x0,y0,x1,y1,key,region){const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute([x0,y0,0,x1,y0,0,x1,y1,0,x0,y1,0],3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uvArr(key,region),2));
+  g.setAttribute('normal',new THREE.Float32BufferAttribute([0,0,1,0,0,1,0,0,1,0,0,1],3));g.setIndex([0,1,2,0,2,3]);
+  const m=new THREE.Group();m.add(new THREE.Mesh(g,matOut),new THREE.Mesh(g,matIn));return m;}
+function panel(parent,x,key){const c=BV.P[key],w=BW[key],dir=DIR[key];
+  const g=new THREE.Group();g.position.x=x;parent.add(g);const sx=(c.R-c.L)/w;
+  const lx=px=>dir>0?(px-c.L)/sx:(px-c.L)/sx-w;
+  g.add(quad(lx(c.L),0,lx(c.R),BH,key,'body'));
+  if(c.flap){const t=new THREE.Group();t.position.y=BH;g.add(t);t.add(quad(lx(c.flap[0]),0,lx(c.flap[1]),FL,key,'top'));
+    const b=new THREE.Group();g.add(b);b.add(quad(lx(c.flap[0]),-FL,lx(c.flap[1]),0,key,'bot'));g.userData={top:t,bot:b};}
+  return g;}
+// boxWorld: position / pitch / yaw in scene units; boxMM: millimetres, centred on the box
+const boxWorld=new THREE.Group();scene.add(boxWorld);
+const boxModel=new THREE.Group();boxModel.scale.setScalar(1/29);boxWorld.add(boxModel);   // 1 can unit = 29 mm (Ø58)
+const boxMM=new THREE.Group();boxMM.position.set(-92,-BH/2,22);boxModel.add(boxMM);
+const pFront=panel(boxMM,0,'front'),pLeft=panel(pFront,0,'left'),pGlue=panel(pLeft,-117,'glue'),pRight=panel(pFront,179,'right'),pBack=panel(pRight,119,'back');
+const D=Math.PI/180;
+pGlue.rotation.y=-90*D;pLeft.rotation.y=-90*D;pRight.rotation.y=90*D;pBack.rotation.y=90*D;
+for(const p of[pLeft,pRight])p.userData.bot.rotation.x=90*D;
+for(const p of[pFront,pBack])p.userData.bot.rotation.x=90*D;
+pFront.userData.bot.position.y=-.6;pBack.userData.bot.position.y=-1.1;
+// five cans already inside; front-right slot stays empty for the hero can
+// the box arrives open with six cans inside; the hero can lands on the floor in front of it (floor = y 0, box spans x 0…179, z −117…0)
+const CAN_MM_Y=2.56*29,SPOT=[132,72];                 // in front of the box (front wall at z 0), right of centre
+for(let j=0;j<2;j++)for(let i=0;i<3;i++){const c=makeCan();c.scale.setScalar(29);c.position.set(89.5+(i-1)*58.2,CAN_MM_Y+1,-59+(j-.5)*58.2);c.rotation.y=((i*3+j*5)%5-2)*.3;boxMM.add(c);}
+const anchor=new THREE.Object3D();anchor.scale.setScalar(29);anchor.position.set(SPOT[0],CAN_MM_Y,SPOT[1]);boxMM.add(anchor);
+const above=new THREE.Object3D();above.scale.setScalar(29);above.position.set(SPOT[0],CAN_MM_Y+215,SPOT[1]);boxMM.add(above);
+// soft contact shadow on the floor under the box and the can (drawn with canvas shadowBlur so it works in every browser)
+{const c=document.createElement('canvas');c.width=760;c.height=680;const g=c.getContext('2d'),O=2000;
+  const ox=-60,oz=-200,px=x=>(x-ox)*2,pz=z=>(z-oz)*2;                 // 2 px per mm
+  g.shadowOffsetX=O;g.fillStyle='#000';
+  g.shadowColor='rgba(0,0,0,.42)';g.shadowBlur=36;g.fillRect(px(4)-O,pz(-113),175*2,113*2);
+  g.shadowColor='rgba(0,0,0,.55)';g.shadowBlur=22;g.beginPath();g.arc(px(SPOT[0])-O,pz(SPOT[1]),27*2,0,TAU);g.fill();
+  const tx=new THREE.CanvasTexture(c);
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(380,340),new THREE.MeshBasicMaterial({map:tx,transparent:true,depthWrite:false}));
+  m.rotation.x=-Math.PI/2;m.position.set(ox+190,-.6,oz+170);boxMM.add(m);}
+
+// box states. open: flaps splayed outward; closing order as in the assembly mockup: sides → back → front
+const OPEN={sides:28*D,back:22*D,front:30*D},SHUT=-90*D;
+function setFlaps(f){                                           // f: 0 open … 1 closed
+  const a=(o,t)=>lerp(o,SHUT,t);
+  const sd=ease(clamp01((f-.0)/.35)),bk=ease(clamp01((f-.3)/.3)),fr=ease(clamp01((f-.55)/.35));
+  pLeft.userData.top.rotation.x=pRight.userData.top.rotation.x=a(OPEN.sides,sd);
+  pBack.userData.top.rotation.x=a(OPEN.back,bk);pBack.userData.top.position.y=BH+.6*bk;
+  pFront.userData.top.rotation.x=a(OPEN.front,fr);pFront.userData.top.position.y=BH+1.1*fr;}
+const FINAL_PITCH=16*Math.PI/180;                                // low camera: 16° above the box, lower than classic iso (35.26°)
+let BOXA,BOXB;                                                   // A: open, receiving the can; B: closed, isometric
+function boxPose(s){
+  if(s<7){const rise=ease(clamp01((s-6.05)/.45));return{...BOXA,y:lerp(-16,BOXA.y,rise),flaps:0,fov:30};}
+  // the turn starts the moment the can lands; flaps close while the scene turns
+  const f=s-7,turn=ease(clamp01(f/.85)),close=clamp01((f-.04)/.7);
+  return{x:lerp(BOXA.x,BOXB.x,turn),y:lerp(BOXA.y,BOXB.y,turn),s:lerp(BOXA.s,BOXB.s,turn),pitch:lerp(BOXA.pitch,BOXB.pitch,turn),yaw:lerp(BOXA.yaw,BOXB.yaw,turn),flaps:close,fov:lerp(30,11,turn)};}
+function applyBox(b){boxWorld.position.set(b.x,b.y,0);boxWorld.scale.setScalar(b.s);boxWorld.rotation.set(b.pitch,b.yaw,0);setFlaps(b.flaps);
+  if(Math.abs(camera.fov-b.fov)>1e-3){camera.fov=b.fov;camera.position.z=17*Math.tan(15*D)/Math.tan(b.fov*D/2);camera.updateProjectionMatrix();}
+  boxWorld.updateMatrixWorld(true);}
+const _p=new THREE.Vector3(),_q=new THREE.Quaternion(),_s=new THREE.Vector3();
+function worldPose(o){o.matrixWorld.decompose(_p,_q,_s);return{x:_p.x,y:_p.y,z:_p.z,s:_s.x};}
+
+// keyframes at the centre of each screen; x is set from the visible width in layout()
+const K=[
+  {x:0,  y:-.2,s:1,   rx:.26,rz:-.12,ry:0},
+  {x:0,  y:-.15,s:1.45,rx:0,  rz:Math.PI/2,ry:faceU(COMP_U)},
+  {x:'R',y:0,  s:.9,  rx:.18,rz:.12, ry:TAU*1},
+  {x:'L',y:.6, s:.9,  rx:.18,rz:-.12,ry:TAU*2},   // gamer: lifted a little so the larger scene fits under it
+  {x:'L',y:0,  s:.9,  rx:.12,rz:.1,  ry:TAU*3},
+  {x:'R',y:-.05,s:.92,rx:.14,rz:-.24,ry:TAU*4},   // grandpa: large, tilted into his hand as in the layout
+  {x:0,  y:.2, s:.85, rx:.14,rz:0,   ry:TAU*5}
+];
+let side=4,mobile=false,KM=[];
+// phone scale (same as the CSS --mu) and the share of spare space an element gets: its gap before / (gap before + gap after)
+const MU=()=>Math.min(innerWidth/375,innerHeight/812*1.1);
+// story screens: Figma band between the paragraph's bottom and the button's top → the same band on this phone.
+// y(f) maps a Figma y into it; s is the size scale there (≤ mu, so the collage and can shrink rather than cover the copy)
+function BAND(sec){if(!sec||!sec.classList.contains('story')||innerWidth>=760)return null;
+  const p=sec.querySelector('.txt p'),btn=sec.querySelector('.btn-p');if(!p||!btn)return null;
+  const mu=MU(),H=sec.clientHeight||innerHeight,cs=getComputedStyle(sec),py=parseFloat(cs.getPropertyValue('--py')),by=parseFloat(cs.getPropertyValue('--by'))||681;
+  const Tb=py+p.offsetHeight/mu+10,Bt=by,tb=Tb*mu,bt=H-(812-Bt)*mu,k=(bt-tb)/(Bt-Tb),s=Math.min(mu,k),off=(bt-tb-(Bt-Tb)*s)/2;
+  return{s,tb,y:f=>tb+off+(f-Tb)*s};}
+const fr=(pos,size,art)=>{const free=art-size;return free<=1?.5:Math.max(0,Math.min(1,pos/free));};
+function fluid(){if(innerWidth>=760)return;const mu=MU(),cs=el=>getComputedStyle(el),num=(el,v)=>parseFloat(cs(el).getPropertyValue(v));
+  const set=(el,x,y,wd,ht,snap)=>{let ry=fr(y,ht,812);if(snap)ry=ry<.35?0:ry>.65?1:ry;el.style.setProperty('--rx',fr(x,wd,375));el.style.setProperty('--ry',ry);};
+  document.querySelectorAll('.mh').forEach(el=>set(el,num(el,'--x'),num(el,'--y'),num(el,'--w'),el.offsetHeight/mu,1));
+  document.querySelectorAll('.screen .txt p,.pack .copy p').forEach(el=>set(el,num(el,'--px'),num(el,'--py'),num(el,'--pw'),el.offsetHeight/mu,1));
+  document.querySelectorAll('.screen .btn-p').forEach(el=>set(el,84,num(el,'--by')||681,el.offsetWidth/mu,el.offsetHeight/mu,1));
+  document.querySelectorAll('.comp .stat').forEach(el=>set(el,97,num(el,'--y0'),el.offsetWidth/mu,el.offsetHeight/mu,1));
+  document.querySelectorAll('.collage').forEach(col=>{
+    const ps=[...col.querySelectorAll('.piece')].filter(el=>el.style.getPropertyValue('--mx'));if(!ps.length)return;
+    const geo=ps.map(el=>{const x=parseFloat(el.style.getPropertyValue('--mx'))*3.75,y=parseFloat(el.style.getPropertyValue('--my'))*8.12,wd=parseFloat(el.style.getPropertyValue('--mw'))*3.75;
+      el.style.setProperty('--fx',x);el.style.setProperty('--fy',y);el.style.setProperty('--fw',wd);return{el,x,y,wd};});
+    const go=()=>{let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+      for(const g of geo){const ht=g.wd*(g.el.naturalHeight/g.el.naturalWidth||1);x0=Math.min(x0,g.x);y0=Math.min(y0,g.y);x1=Math.max(x1,g.x+g.wd);y1=Math.max(y1,g.y+ht);}
+      ps.forEach(el=>set(el,x0,y0,x1-x0,y1-y0));
+      const sec=col.closest('.screen'),b=BAND(sec);
+      ps.forEach(el=>['left','top','width'].forEach(k=>{if(el.style.getPropertyPriority(k))el.style.setProperty(k,el.dataset['d'+k]||'');else el.dataset['d'+k]=el.style.getPropertyValue(k);}));
+      // story screens: place every piece in pixels with exactly the maths used for the can (viewport-centred, band scale),
+      // measured from the collage's real box, so the hand and the can can't drift apart whatever the browser does with %
+      if(b){const r=col.getBoundingClientRect(),sr=sec.getBoundingClientRect(),W=innerWidth,ox=(W-375*b.s)/2;
+        for(const g of geo){g.el.style.setProperty('left',(ox+g.x*b.s-r.left)+'px','important');
+          g.el.style.setProperty('top',(b.y(g.y)-(r.top-sr.top))+'px','important');g.el.style.setProperty('width',(g.wd*b.s)+'px','important');}}};
+    go();ps.forEach(el=>{if(!(el.complete&&el.naturalWidth))el.addEventListener('load',go,{once:true});});});}
+addEventListener('resize',fluid);if(document.fonts)document.fonts.ready.then(()=>{fluid();if(typeof layout==='function')layout();});fluid();
+// phone: can and box placed from the Figma mobile artboards (centre x, y, height in 375×812 px, rotation°)
+const CANVIS=.87,CANUP=.042; // visible can vs Figma layer height, and its upward offset (share of the layer)
+const FIG={can:[[186.7,343.8,310.9,-8],[187.5,375.5,330,90],[273.5,438.3,310.9,-8],[95.55,418.5,318.2,7],[97.9,396.45,317.4,7],[266.25,427.1,315.1,-8],[187.5,369,302,0]],boxA:[169,440,215],boxB:[178,483,240]};
+let CAL=null;
+function calibrate(){
+  const rp=rig.position.clone(),rr=rig.rotation.clone(),rs=rig.scale.clone(),hr=hero.rotation.clone();
+  rig.position.set(0,0,0);rig.rotation.set(0,0,0);rig.scale.setScalar(1);hero.rotation.set(0,0,0);rig.updateMatrixWorld(true);
+  const cb=new THREE.Box3().setFromObject(hero),canH=cb.max.y-cb.min.y;
+  rig.position.copy(rp);rig.rotation.copy(rr);rig.scale.copy(rs);hero.rotation.copy(hr);rig.updateMatrixWorld(true);
+  const m=b=>{boxWorld.position.set(0,0,0);boxWorld.scale.setScalar(1);boxWorld.rotation.set(b.pitch,b.yaw,0);setFlaps(1);boxWorld.updateMatrixWorld(true);
+    const bb=new THREE.Box3().setFromObject(pFront),c=new THREE.Vector3();bb.getCenter(c);return{w:bb.max.x-bb.min.x,c:[c.x,c.y]};};
+  return{canH,A:m({pitch:.34,yaw:0}),B:m({pitch:FINAL_PITCH,yaw:-Math.PI/4})};}
+function layout(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();
+  const vh=2*17*Math.tan(15*D),vw=vh*camera.aspect;
+  const cw=Math.min(w,Math.max(1280,.8889*Math.min(w,1.7778*h)))/w;   // content column share (same rule as --col)
+  mobile=w<760;side=vw*cw*(mobile?.25:.27);
+  const sc=mobile?.62:1;K.forEach(k=>{k.mul=sc;});
+  BOXA={x:0,y:-1.55,s:.56,pitch:.34,yaw:0};
+  BOXB={x:vw*cw*.2,y:-.45,s:.74,pitch:FINAL_PITCH,yaw:-Math.PI/4};
+  if(mobile){CAL=CAL||calibrate();
+    const mu=MU(),k=vh/h;
+    // centre (cx,cy) of a bw×bh Figma box → world, sharing the spare space like the CSS does
+    const toW=(cx,cy,bw,bh)=>{const px=(cx-bw/2)*mu+fr(cx-bw/2,bw,375)*(w-375*mu)+bw*mu/2,py=(cy-bh/2)*mu+fr(cy-bh/2,bh,812)*(h-812*mu)+bh*mu/2;return[(px-w/2)*k,-(py-h/2)*k];};
+    const scr=document.querySelectorAll('.screen');
+    KM=FIG.can.map(([x,y,hh0,r],i)=>{const hh=hh0*CANVIS;y-=hh0*CANUP;const c=Math.abs(Math.cos(r*D)),s=Math.abs(Math.sin(r*D)),cw=hh*.4,b=BAND(scr[i]);
+      const p=toW(x,y,c*cw+s*hh,s*cw+c*hh);
+      if(b){const bw=c*cw+s*hh,px=(x-bw/2)*b.s+.5*(w-375*b.s)+bw*b.s/2;const cy=Math.max(b.y(y),b.tb+(s*cw+c*hh)*b.s/2);  // never above the paragraph
+        return{x:(px-w/2)*k,y:-(cy-h/2)*k,s:hh*b.s*k/CAL.canH,rz:r*D};}
+      // composition screen: the can lies across the gap between «0%» and the lower stats, longer than the phone is wide
+      if(i===1){const st=scr[1].querySelectorAll('.stat');if(st.length>1&&st[1].offsetTop){const cy=(st[0].offsetTop+st[0].offsetHeight+st[1].offsetTop)/2;
+        return{x:0,y:-(cy-h/2)*k,s:w*1.25*k/CAL.canH,rz:r*D};}}
+      return{x:p[0],y:p[1],s:hh*mu*k/CAL.canH,rz:r*D};});
+    const bx=(f,cal,base)=>{const p=toW(f[0],f[1],f[2],f[2]*.9),s=f[2]*mu*k/cal.w;return{...base,x:p[0]-cal.c[0]*s,y:p[1]-cal.c[1]*s,s};};
+    BOXA=bx(FIG.boxA,CAL.A,BOXA);BOXB=bx(FIG.boxB,CAL.B,BOXB);}}
+addEventListener('resize',layout);
+
+const lerp=(a,b,t)=>a+(b-a)*t;
+const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+const clamp01=t=>Math.max(0,Math.min(1,t));
+layout();
+// phone: the can sits in the band between the copy and the collage, smaller, nearer the edge on story screens
+const pose=(k,i)=>{const m=mobile?KM[K.indexOf(k)]:null;if(m)return{x:m.x,y:m.y,z:0,s:m.s,rx:k.rx*.5,rz:m.rz,ry:k.ry};return{x:k.x==='R'?side:k.x==='L'?-side:k.x,y:k.y,z:0,s:k.s*k.mul,rx:k.rx,rz:k.rz,ry:k.ry};};
+const mix=(a,b,t)=>Object.fromEntries(Object.keys(a).map(k=>[k,lerp(a[k],b[k],t)]));
+
+const sections=[...document.querySelectorAll('.screen')];
+const stateEl=document.getElementById('state'),barEl=document.getElementById('bar'),N=sections.length;
+const progress=window.yapsProgress;
+
+// hero pose for s < 7 (box already placed for this frame)
+function target(s){const i=Math.floor(s),f=s-i;
+  if(i<6){const t=ease(clamp01((f-.15)/.7));return mix(pose(K[i]),pose(K[i+1]),t);}
+  // 07 → 08: rise over the empty slot, then drop in with a small bounce; box is open and pitched toward the viewer
+  // targets are taken from where the box will stand, not from the box still rising from below:
+  // otherwise the can first dives down after the box and then shoots up over it
+  const dy=BOXA.y-boxWorld.position.y;
+  const from=pose(K[6]),end={...worldPose(anchor),rx:BOXA.pitch,rz:0,ry:TAU*5},up={...worldPose(above),rx:BOXA.pitch,rz:0,ry:TAU*5};
+  end.y+=dy;up.y+=dy;
+  if(f<.5)return mix(from,up,ease(clamp01((f-.05)/.45)));
+  const t=clamp01((f-.5)/.4);let y,z;
+  if(t<.8){const q=(t/.8)**2;y=lerp(up.y,end.y,q);z=lerp(up.z,end.z,q);}
+  else{const k=(t-.8)/.2,b=.1*end.s*5*Math.sin(k*Math.PI)*(1-k);y=end.y+b;z=end.z;}
+  return{...end,y,z,rz:Math.sin(t*Math.PI)*.05};}
+
+let cur=null,t0=performance.now(),lastIdx=-1,inBox=false,sv=null,vv=0;
+// hover tilt: the can leans back a little at the point under the cursor, and eases back when it leaves
+const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2(9,9);let hov=false,tx=0,ty=0,gx=0,gy=0,canH=1,canR=1;
+{const b=new THREE.Box3();hero.traverse(o=>{if(o.geometry){o.geometry.computeBoundingBox();b.union(o.geometry.boundingBox);}});
+ canH=Math.max(.1,(b.max.y-b.min.y)/2);canR=Math.max(.1,(b.max.x-b.min.x)/2);}
+addEventListener('pointermove',e=>{ptr.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);},{passive:true});
+addEventListener('pointerleave',()=>ptr.set(9,9));
+function frame(now){const dt=Math.min((now-t0)/1000,.05);t0=now;
+  const sRaw=progress();
+  // Finale (screens 7–9): the drop next to the box, the turn and the flaps play on their own smooth clock
+  // instead of following the page scroll curve, which starts fast and stops slow and tore the sequence apart.
+  // sv chases the scroll position with limited speed and soft acceleration / braking.
+  if(sv===null)sv=sRaw;
+  if(sRaw<=6&&sv<=6){sv=sRaw;vv=0;}
+  else if(sRaw<=5.6){sv=sRaw;vv=0;}   // page already left the finale (fast scroll back): drop the box scene at once
+  else{const back=sRaw<sv,VMAX=back?2.6:.62,want=Math.max(-VMAX,Math.min(VMAX,(sRaw-sv)*(back?6:2.6)));
+    vv+=(want-vv)*Math.min(1,dt*(back?9:3.2));sv+=vv*dt;   // going back the scene rewinds quickly so it never lags behind the page
+    if(Math.abs(sRaw-sv)<.0015&&Math.abs(vv)<.01){sv=sRaw;vv=0;}}
+  const s=window.__forceS!=null?window.__forceS:sv;   // __forceS: test hook for frame-by-frame checks
+  applyBox(boxPose(s));boxWorld.visible=s>6;
+  const settled=s>=6.93;
+  if(settled!==inBox){inBox=settled;
+    if(inBox){anchor.add(hero);hero.position.set(0,0,0);hero.rotation.set(0,0,0);}
+    else{rig.add(hero);cur=null;}}
+  if(!inBox){const tg=target(Math.min(s,6.999)),k=s>6?1:Math.min(1,dt*9);   // finale is already smooth: no extra lag, so the hand-off into the box doesn't jump
+    if(!cur)cur={...tg};for(const p in tg)cur[p]+=(tg[p]-cur[p])*k;
+    rig.position.set(cur.x,cur.y,cur.z);rig.scale.setScalar(cur.s);rig.rotation.x=cur.rx;rig.rotation.z=cur.rz;}
+  gx=gy=0;
+  if(ptr.x<5&&!reduceMotion&&!window.yapsMoving){ray.setFromCamera(ptr,camera);const hit=ray.intersectObject(hero,true)[0];hov=!!hit;
+    if(hit){// cursor offset from the can centre in screen space, -1…1 across the can
+      const c=new THREE.Vector3();hero.getWorldPosition(c);c.project(camera);
+      const top=new THREE.Vector3(0,canH,0);hero.localToWorld(top);top.project(camera);
+      const half=Math.max(.02,Math.hypot(top.x-c.x,top.y-c.y));
+      const nx=Math.max(-1,Math.min(1,(ptr.x-c.x)/(half*canR/canH*1.4))),ny=Math.max(-1,Math.min(1,(ptr.y-c.y)/half));
+      gx=-ny*.22;gy=nx*.28;}}
+  else hov=false;
+  tx+=(gx-tx)*Math.min(1,dt*6);ty+=(gy-ty)*Math.min(1,dt*6);
+  if(inBox){hero.rotation.x=tx;hero.rotation.y=ty;rig.rotation.y=0;}
+  else{hero.rotation.y=cur.ry;rig.rotation.x=cur.rx+tx;rig.rotation.y=ty;}
+  const idx=Math.round(s);if(idx!==lastIdx){lastIdx=idx;stateEl.textContent=String(idx+1).padStart(2,'0')+'/'+String(N).padStart(2,'0')+' · '+sections[idx].dataset.name;}
+  barEl.style.width=(s/(N-1)*100)+'%';
+  {const v=new THREE.Vector3();(inBox?hero:rig).getWorldPosition(v);v.project(camera);window.__canXY=[(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight];}
+  renderer.render(scene,camera);requestAnimationFrame(frame);}
+requestAnimationFrame(frame);
+
+// storyboard drawer
+const spec=document.getElementById('spec');
+document.getElementById('openSpec').onclick=()=>{spec.hidden=false;document.getElementById('closeSpec').focus();};
+document.getElementById('closeSpec').onclick=()=>{spec.hidden=true;};
+addEventListener('keydown',e=>{if(e.key==='Escape')spec.hidden=true;});
+</script>
