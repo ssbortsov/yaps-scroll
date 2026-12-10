@@ -38,7 +38,8 @@ src/template.html     исходник страницы
 src/headlines/        заголовки TT Bluescreens в кривых (SVG из Figma)
 src/build.py          собирает index.html из template.html
 src/pages/            исходники внутренних страниц: build_pages.py, стили, скрипт, заголовки (SVG), фото
-css/, js/             стили и скрипт внутренних страниц
+sostav.html           «Состав»: красная сетка пузырей, 3D-банка (js/sostav.js), из-за неё выезжают ещё две и вылетают фрукты
+css/, js/             стили и скрипты внутренних страниц
 assets/pages/         фото внутренних страниц
 ```
 
@@ -46,7 +47,7 @@ assets/pages/         фото внутренних страниц
 
 ```bash
 python3 src/build.py              # главная
-python3 src/pages/build_pages.py  # внутренние страницы
+python3 src/pages/build_pages.py  # внутренние страницы (sostav.js собирается из sostav_src.js + кода банки и сетки с главной)
 ```
 
 ## Зависимости
