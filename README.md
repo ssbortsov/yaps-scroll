@@ -17,6 +17,16 @@ python3 -m http.server 8000
 
 GitHub Pages: Settings → Pages → Deploy from a branch → `main` / root.
 
+## Страницы
+
+- `index.html` — главная, поэкранный скролл
+- `tovary.html` — товары
+- `gde-kupit.html` — где купить
+- `optom.html` — оптовым клиентам
+- `o-nas.html` — о нас
+- `kontakty.html` — контакты
+- `zayavka.html` — заявка отправлена (сюда ведут формы; отправки на сервер пока нет)
+
 ## Структура
 
 ```
@@ -27,12 +37,16 @@ assets/3d/            этикетка банки и развёртка коро
 src/template.html     исходник страницы
 src/headlines/        заголовки TT Bluescreens в кривых (SVG из Figma)
 src/build.py          собирает index.html из template.html
+src/pages/            исходники внутренних страниц: build_pages.py, стили, скрипт, заголовки (SVG), фото
+css/, js/             стили и скрипт внутренних страниц
+assets/pages/         фото внутренних страниц
 ```
 
 После правок в `src/` пересобрать:
 
 ```bash
-python3 src/build.py
+python3 src/build.py              # главная
+python3 src/pages/build_pages.py  # внутренние страницы
 ```
 
 ## Зависимости
