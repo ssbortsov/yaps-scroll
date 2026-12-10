@@ -16,6 +16,20 @@
   document.querySelectorAll('.venue').forEach(v => v.addEventListener('click', () => {
     document.querySelectorAll('.venue').forEach(o => o.setAttribute('aria-pressed', o === v));
   }));
+  // city filter: show only that city's points, select the first one
+  const city = document.getElementById('city');
+  if (city) {
+    const plural = n => n % 10 === 1 && n % 100 !== 11 ? 'точка' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'точки' : 'точек');
+    city.addEventListener('change', () => {
+      let n = 0;
+      document.querySelectorAll('.venue').forEach(v => {
+        const on = v.dataset.city === city.value; v.hidden = !on;
+        v.setAttribute('aria-pressed', on && n === 0); if (on) n++;
+      });
+      const c = document.querySelector('.vcount'); if (c) c.textContent = n + ' ' + plural(n);
+      const l = document.querySelector('.vlist'); if (l) l.scrollTop = 0;
+    });
+  }
   // tabs: «Маркетплейсы» leads to its section
   document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
     document.querySelectorAll('.tab').forEach(o => o.setAttribute('aria-selected', o === t));

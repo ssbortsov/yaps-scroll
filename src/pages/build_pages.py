@@ -150,13 +150,29 @@ page('tovary.html', 'Товары', 'Товары', f"""
 """, plate=True, after=opt_band())
 
 # ---------- 03 Где купить
-venue = lambda i: f"""<button class="venue" type="button" aria-pressed="{'true' if i == 0 else 'false'}"><span class="m20">Название заведения</span><span class="t20">Адрес, метро</span><span class="c16" style="color:inherit">Кафе · ежедневно 10:00–22:00</span></button>"""
+VENUES = {'Магнитогорск': [
+    ('Культура Бар', 'пр. Ленина, 71Б'), ('Сайко', 'ул. Ленинградская, 18'), ('Студия Бистро', 'пр. Карла Маркса, 218'),
+    ('МамаТрю', 'пр. Металлургов, 7'), ('МамаТрю', 'ул. Тенистая, 1, Западный-1'), ('Светская Советская', 'пр. Ленина, 51'), ('Абра', 'пр. Ленина, 46'),
+    ('Точно сочно', 'ТРК «Континент», 3 этаж'), ('Хочу & Буду', 'пр. Карла Маркса, 210'), ('Мармелад', 'ул. Галиуллина, 3а'),
+    ('Барон', 'пр. Карла Маркса, 172/1'), ('World Class', '«Полезные калории»'),
+    ('Хинкали и вино', 'ТРК «Континент», 3 этаж'), ('Хинкали и вино', 'ТРК «Гостиный двор», 2 этаж'),
+    ('Gamma Gaming', 'пр. Ленина, 60'), ('Gamma Gaming', 'пр. Карла Маркса, 164'),
+    ('Hookah-Service', 'пр. Ленина, 47'), ('Hookah-Service', 'пр. Карла Маркса, 74, 54-й павильон'),
+    ('Hookah-Service', 'ТРК «Континент», 1 этаж'), ('Hookah-Service', 'ТРК «Гостиный двор», цокольный этаж'),
+    ('Hookah-Service', 'ТРК «Семейный парк», 1 этаж'), ('Hookah-Service', 'ТЦ «Казачий», 39-й павильон'),
+    ('Hookah-Service', 'ТЦ «Тройка», 1 этаж'),
+    ('Табаков-шоп', 'пр. Карла Маркса, 61, 1 этаж'), ('Табаков-шоп', 'пр. Карла Маркса, 192а, 1 этаж'),
+    ('Табаков-шоп', 'пр. Ленина, 133'), ('Табаков-шоп', 'ул. Набережная, 24'), ('Табаков-шоп', 'ТРК «Континент», 1 этаж'),
+    ('Табаков-шоп', 'ТРК «Jazz Mall», 1 этаж'), ('Табаков-шоп', 'ул. Маяковского, 21а, 1 этаж')],
+  'Москва': [('СНЭКС', 'ТЦ «Авентура», Северное Чертаново, 1а'), ('СНЭКС', 'Химки, ТЦ «Мега», мкр ИКЕА, к2')]}
+venue = lambda c, i, n, a: f"""<button class="venue" type="button" data-city="{c}" aria-pressed="{'true' if i == 0 else 'false'}"{'' if c == 'Магнитогорск' else ' hidden'}><span class="m20">{n}</span><span class="t20">{a}</span></button>"""
+VENUES_H = ''.join(venue(c, i, n, a) for c, vs in VENUES.items() for i, (n, a) in enumerate(vs))
 page('gde-kupit.html', 'Где купить', 'Где купить', f"""
 <section class="stack" style="gap:80px">
   <div class="hero has-skater">{hd('gde_0', 'Где купить', 'h1', 'h1')}<p class="lead">Магазины, кафе и маркетплейсы, <br>где продаётся YAPS</p>{skater(839)}</div>
   <div class="where">
-    <div class="list"><label class="c16" for="city">Город</label><select class="select" id="city"><option>Москва</option><option>Санкт-Петербург</option><option>Магнитогорск</option></select>
-      <div style="height:8px"></div>{''.join(venue(i) for i in range(4))}</div>
+    <div class="list"><label class="c16" for="city">Город</label><select class="select" id="city">{''.join(f'<option>{c}</option>' for c in VENUES)}</select>
+      <p class="c16 vcount" aria-live="polite">{len(VENUES['Магнитогорск'])} точек</p><div class="vlist">{VENUES_H}</div></div>
     {ph('Карта заведений (2 этап)' + chr(10) + 'пины + попап с адресом', 'map')}
   </div>
 </section>
